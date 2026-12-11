@@ -1,0 +1,18 @@
+# Segredos — NUNCA vão para o GitHub
+secrets.py
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Dados brutos grandes (ficam no Supabase)
+analises/dados/
