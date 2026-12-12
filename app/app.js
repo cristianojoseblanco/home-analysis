@@ -30,6 +30,10 @@ const ICONES = {
   copiar: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
 };
 
+function img3d(nome, tam, extra = '') {
+  return el('img', { src: `img/${nome}.webp`, alt: '', width: String(tam), height: String(tam), style: `width:${tam}px;height:${tam}px;flex-shrink:0;${extra}` });
+}
+
 function icone(nome, { cor = 'currentColor', tam = 22, traco = 2 } = {}) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -159,7 +163,7 @@ function assinarTempoReal() {
     clearTimeout(tempoRealTimer);
     tempoRealTimer = setTimeout(() => {
       const r = location.hash || '#/inicio';
-      if (['#/inicio', '#/fora', '#/quarto', '#/encomendas'].includes(r) && !S.editando && !S.digitando) render();
+      if (['#/inicio', '#/fora', '#/quarto', '#/encomendas', '#/banho'].includes(r) && !S.editando && !S.digitando) render();
     }, 300);
   };
   const filtro = `casa_id=eq.${S.casaId}`;
@@ -168,6 +172,8 @@ function assinarTempoReal() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'deslocamentos', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'comodos', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'encomendas', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'banhos', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chuveiros', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
     .subscribe();
@@ -188,7 +194,7 @@ async function render() {
     else if (!S.vinculos.length) tela = telaSemCasa();
     else {
       const rota = location.hash || '#/inicio';
-      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/perfil': telaPerfil };
+      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho, '#/perfil': telaPerfil };
       tela = await (telas[rota] || telaInicio)();
     }
   } catch (e) {
@@ -315,12 +321,13 @@ function telaSemCasa() {
 // Tela: Início
 // ---------------------------------------------------------------------
 async function telaInicio() {
-  const [sosAbertos, chamadasAbertas, comodos, encPendentes] = await Promise.all([
+  const [sosAbertos, chamadasAbertas, comodos, encPendentes, banhoAtual] = await Promise.all([
     sb.from('pedidos_sos').select('id, user_id, criado_em').eq('casa_id', S.casaId).is('resolvido_em', null).then(ok),
     sb.from('chamadas_ajuda').select('id, user_id, criado_em, comodos!inner ( casa_id, nome )')
       .eq('comodos.casa_id', S.casaId).is('atendida_em', null).then(ok),
     sb.from('comodos').select('id, nome, nao_incomodar').eq('casa_id', S.casaId).order('criado_em').then(ok),
     sb.from('encomendas').select('id, previsao_inicio, previsao_fim').eq('casa_id', S.casaId).is('recebida_em', null).then(ok),
+    sb.from('banhos').select('id, ligado_por, ligado_em, chuveiros ( nome )').eq('casa_id', S.casaId).is('desligado_em', null).maybeSingle().then(ok),
   ]);
   const encHoje = encPendentes.filter((e) => statusEncomenda(e).chave === 'hoje').length;
 
@@ -348,7 +355,8 @@ async function telaInicio() {
         el('span', { class: 'titulo-status' }, 'Tudo tranquilo em casa'),
         el('span', { class: 'texto-suave' },
           [quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto',
-            encHoje ? ` · ${encHoje === 1 ? '1 encomenda pode chegar hoje' : `${encHoje} encomendas podem chegar hoje`}` : ''].join(''))),
+            encHoje ? ` · ${encHoje === 1 ? '1 encomenda pode chegar hoje' : `${encHoje} encomendas podem chegar hoje`}` : '',
+            banhoAtual ? ` · Chuveiro ${banhoAtual.chuveiros?.nome || ''} em uso` : ''].join(''))),
       el('img', { src: 'img/casa.webp', alt: '', width: '480', height: '480', style: 'width:118px;height:118px;flex-shrink:0;margin:-8px -6px -8px 0' }));
   }
 
@@ -356,6 +364,7 @@ async function telaInicio() {
     { nome: 'Fora de casa', tipo: 'Segurança', img: 'porta', rota: '#/fora', status: 'Ativo' },
     { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', img: 'quarto', rota: '#/quarto', status: 'Ativo' },
     { nome: 'Encomendas', tipo: 'Casa', img: 'encomenda', rota: '#/encomendas', status: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo' },
+    { nome: 'Banho', tipo: 'Casa', img: 'chuveiro', rota: '#/banho', status: banhoAtual ? 'Em uso' : 'Livre' },
     { nome: 'Cactos e erva-baleeira', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32' },
     { nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32' },
   ];
@@ -500,8 +509,8 @@ async function telaFora() {
   const compartilho = vinculoAtual()?.compartilha_deslocamentos;
   const destino = el('input', { class: 'input', type: 'text', maxlength: '80', placeholder: 'Ex.: trabalho, casa da mãe', value: S.destino, oninput: (e) => { S.destino = e.target.value; } });
 
-  const acao = (tipo, rotulo, ic, cor, fundo) => el('button', { type: 'button', class: 'acao', onclick: () => registrarDeslocamento(tipo).catch(() => {}) },
-    el('span', { class: 'bolha', style: `background:${fundo}` }, icone(ic, { cor, tam: 20 })), rotulo);
+  const acao = (tipo, rotulo, imagem) => el('button', { type: 'button', class: 'acao', onclick: () => registrarDeslocamento(tipo).catch(() => {}) },
+    img3d(imagem, 56), rotulo);
 
   return el('div', { class: 'tela sem-nav' },
     cabecalho('Fora de casa'),
@@ -518,9 +527,9 @@ async function telaFora() {
         el('span', {}, 'Para onde você vai? ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(opcional)')),
         destino),
       el('div', { class: 'acoes-3' },
-        acao('saiu', 'Saí', 'saida', '#9A5B12', '#FBEFD6'),
-        acao('a_caminho', 'A caminho', 'relogio', '#C2532B', '#F8E2D8'),
-        acao('chegou_destino', 'Cheguei bem no destino', 'chegada', '#2F7D52', '#DDF0E4')),
+        acao('saiu', 'Saí', 'icone_sai'),
+        acao('a_caminho', 'A caminho', 'icone_caminho'),
+        acao('chegou_destino', 'Cheguei bem no destino', 'icone_cheguei')),
       compartilho ? null : el('div', { class: 'card tracejado' },
         el('span', { class: 'texto-suave' }, 'Suas saídas e chegadas estão visíveis só para você.'),
         el('button', { type: 'button', class: 'link', style: 'text-align:left', onclick: async () => {
@@ -633,7 +642,7 @@ async function telaQuarto() {
 
       el('section', { class: 'card' },
         el('div', { class: 'linha-toggle' },
-          el('span', { style: 'width:44px;height:44px;flex-shrink:0;border-radius:14px;background:var(--roxo-fundo);display:flex;align-items:center;justify-content:center' }, icone('lua', { cor: '#5B3E96' })),
+          img3d('icone_lua', 52),
           el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
             el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Não incomodar'),
             el('span', { class: 'mini', style: 'line-height:1.4' }, statusTexto)),
@@ -649,7 +658,7 @@ async function telaQuarto() {
         ok(await sb.from('chamadas_ajuda').insert({ comodo_id: q.id }));
         toast('Aviso enviado para os moradores.');
         render();
-      } }, icone('sino', { cor: '#F2A27E', tam: 24 }),
+      } }, img3d('icone_sino', 44),
         el('span', { style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px' },
           el('span', {}, 'Chamar ajuda no quarto'),
           el('span', { style: 'font-size:12px;font-weight:400;color:var(--suave-claro)' }, 'Notifica todos na casa'))),
@@ -762,7 +771,7 @@ function formNovaEncomenda() {
 
 function formChegouSemAviso() {
   const desc = el('input', { class: 'input', maxlength: '120', placeholder: 'Ex.: Caixa da Shopee para a Tatiana', onfocus: () => { S.digitando = true; }, onblur: () => { S.digitando = false; } });
-  const botao = el('button', { class: 'botao escuro', type: 'submit' }, icone('pacote', { cor: '#F2A27E', tam: 20 }), 'Registrar como recebida');
+  const botao = el('button', { class: 'botao escuro', type: 'submit' }, img3d('icone_recebida', 36), 'Registrar como recebida');
   return el('form', { class: 'card', onsubmit: async (ev) => {
     ev.preventDefault();
     botao.disabled = true;
@@ -835,6 +844,92 @@ async function telaEncomendas() {
         recebidas.map(cardEncomenda),
       ] : null));
 }
+
+// ---------------------------------------------------------------------
+// Tela: Banho (um chuveiro ligado por vez — a trava está no banco)
+// ---------------------------------------------------------------------
+const CHUVEIROS_PADRAO = ['1º andar', '2º andar · frente', '2º andar · fundo'];
+const minutosDesde = (iso) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+const fmtDuracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
+
+async function telaBanho() {
+  const admin = ehAdmin();
+  const [chuveiros, banhosHoje] = await Promise.all([
+    sb.from('chuveiros').select('id, nome, ordem').eq('casa_id', S.casaId).order('ordem').then(ok),
+    sb.from('banhos').select('id, chuveiro_id, ligado_por, ligado_em, desligado_em').eq('casa_id', S.casaId)
+      .or(`desligado_em.is.null,ligado_em.gte.${inicioDoDia()}`).order('ligado_em', { ascending: false }).limit(40).then(ok),
+  ]);
+  const atual = banhosHoje.find((b) => !b.desligado_em);
+  const nomeChuveiro = (id) => chuveiros.find((c) => c.id === id)?.nome || 'Chuveiro';
+
+  if (!chuveiros.length) {
+    return el('div', { class: 'tela sem-nav' },
+      cabecalho('Banho'),
+      el('div', { class: 'conteudo' },
+        el('div', { class: 'card' },
+          img3d('chuveiro', 120, 'align-self:center'),
+          el('h2', { style: 'font-size:17px' }, 'Nenhum chuveiro cadastrado'),
+          admin
+            ? [el('p', { class: 'texto-suave', style: 'margin:0' }, `Cadastrar os três: ${CHUVEIROS_PADRAO.join(', ')}.`),
+              el('button', { type: 'button', class: 'botao', onclick: async () => {
+                ok(await sb.from('chuveiros').insert(CHUVEIROS_PADRAO.map((nome, i) => ({ casa_id: S.casaId, nome, ordem: i + 1 }))));
+                toast('Chuveiros cadastrados.');
+                render();
+              } }, 'Cadastrar chuveiros')]
+            : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Um admin da casa precisa cadastrar os chuveiros.'))));
+  }
+
+  const desligar = async (b) => { ok(await sb.rpc('desligar_chuveiro', { p_banho: b.id })); toast('Chuveiro desligado.'); render(); };
+  const ligar = async (c) => { ok(await sb.rpc('ligar_chuveiro', { p_chuveiro: c.id })); toast(`${c.nome}: ligado.`); render(); };
+
+  const destaque = atual
+    ? el('section', { class: 'card-sos', style: 'align-items:stretch;gap:12px;padding:20px' },
+      el('div', { style: 'display:flex;align-items:center;gap:14px' },
+        img3d('chuveiro', 72),
+        el('div', { style: 'display:flex;flex-direction:column;gap:2px' },
+          el('span', { style: 'font-size:12px;color:var(--suave-claro)' }, 'EM USO AGORA'),
+          el('span', { class: 'sora', style: 'font-size:20px;font-weight:700' }, nomeChuveiro(atual.chuveiro_id)),
+          el('span', { style: 'font-size:13px;color:#E4DFE8' }, `${nome(atual.ligado_por)} · há ${fmtDuracao(minutosDesde(atual.ligado_em))}`))),
+      el('button', { type: 'button', class: 'botao', onclick: () => desligar(atual).catch(() => {}) }, 'Desligar'))
+    : el('section', { class: 'card', style: 'flex-direction:row;align-items:center;gap:14px;background:var(--verde-fundo)' },
+      img3d('chuveiro', 64),
+      el('div', { style: 'display:flex;flex-direction:column;gap:2px' },
+        el('span', { class: 'sora', style: 'font-size:17px;font-weight:700;color:var(--verde)' }, 'Todos os chuveiros livres'),
+        el('span', { class: 'texto-suave' }, 'Só um pode ficar ligado por vez.')));
+
+  const cards = chuveiros.map((c) => {
+    const ligadoAqui = atual && atual.chuveiro_id === c.id;
+    const outroLigado = atual && !ligadoAqui;
+    return el('section', { class: 'card', style: 'flex-direction:row;align-items:center;gap:12px' },
+      el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:4px;min-width:0' },
+        el('span', { class: 'sora', style: 'font-size:16px;font-weight:600' }, c.nome),
+        el('span', { class: 'etiqueta', style: `padding:4px 10px;background:${ligadoAqui ? '#F8E2D8' : outroLigado ? 'var(--fundo)' : 'var(--verde-fundo)'};color:${ligadoAqui ? 'var(--destaque)' : outroLigado ? 'var(--suave)' : 'var(--verde)'}` },
+          ligadoAqui ? `Em uso · ${nome(atual.ligado_por)}` : outroLigado ? 'Aguardando' : 'Livre')),
+      ligadoAqui
+        ? el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', onclick: () => desligar(atual).catch(() => {}) }, 'Desligar')
+        : el('button', { type: 'button', class: 'botao', style: 'min-width:120px', disabled: Boolean(outroLigado), onclick: () => ligar(c).catch(() => {}) }, 'Ligar'));
+  });
+
+  const historico = banhosHoje.filter((b) => b.desligado_em);
+  return el('div', { class: 'tela sem-nav' },
+    cabecalho('Banho'),
+    el('div', { class: 'conteudo' },
+      destaque,
+      cards,
+      el('div', { class: 'secao-titulo', style: 'margin-top:8px' }, el('h2', {}, 'Hoje'), el('span', { class: 'mini' }, `${historico.length} banho${historico.length === 1 ? '' : 's'}`)),
+      historico.length
+        ? historico.map((b) => {
+          const min = Math.max(1, Math.round((new Date(b.desligado_em) - new Date(b.ligado_em)) / 60000));
+          return el('div', { class: 'registro' },
+            el('span', { class: 'ponto', style: 'background:var(--azul)', 'aria-hidden': 'true' }),
+            el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(b.ligado_por)), el('span', { class: 'texto-suave' }, `${nomeChuveiro(b.chuveiro_id)} · ${fmtDuracao(min)}`)),
+            el('span', { class: 'hora' }, `${hora(b.ligado_em)}–${hora(b.desligado_em)}`));
+        })
+        : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhum banho registrado hoje.')));
+}
+
+// Atualiza o tempo do banho em andamento a cada 30 s.
+setInterval(() => { if (location.hash === '#/banho' && !S.digitando && document.visibilityState === 'visible') render(); }, 30000);
 
 // ---------------------------------------------------------------------
 // Tela: Perfil

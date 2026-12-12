@@ -47,6 +47,9 @@ PARAMS = {
         "vermelho": "#D7263D",
         "vermelho_escuro": "#A3192B",
         "metal": "#C9C2CC",
+        "dourado": "#E8B44A",
+        "azulejo": "#DCEAF0",
+        "agua": "#8FC9E8",
     },
     # fonte do texto "SOS" (se não existir, usa a fonte padrão do Blender)
     "fonte_sos": "",
@@ -124,6 +127,47 @@ def esfera(r, loc, material, escala=(1, 1, 1)):
 def cone(r1, r2, altura, loc, material, vertices=48, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cone_add(radius1=r1, radius2=r2, depth=altura, location=loc, vertices=vertices, rotation=rot)
     return acabamento(bpy.context.object, material, 0.02)
+
+
+def poligono(pontos_xz, espessura, loc, material, rot_z=45, bevel=0.03):
+    """Forma plana (lista de pontos x,z) com espessura, virada para a câmera."""
+    import bmesh
+    malha = bpy.data.meshes.new("poligono")
+    obj = bpy.data.objects.new("poligono", malha)
+    bpy.context.collection.objects.link(obj)
+    bm = bmesh.new()
+    frente = [bm.verts.new((x, 0, z)) for x, z in pontos_xz]
+    face = bm.faces.new(frente)
+    ext = bmesh.ops.extrude_face_region(bm, geom=[face])
+    novos = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, verts=novos, vec=(0, espessura, 0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(malha)
+    bm.free()
+    obj.location = loc
+    obj.rotation_euler = (0, 0, math.radians(rot_z))
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    return acabamento(obj, material, bevel, suave=False)
+
+
+def pontos_lua(R=0.55, r=0.47, dx=0.26, dz=0.16, n=160):
+    dentro_menor = lambda x, z: (x - dx) ** 2 + (z - dz) ** 2 < r ** 2
+    externo = [(R * math.cos(2 * math.pi * i / n), R * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    # gira a lista para começar num ponto fora do círculo menor
+    k = next(i for i, p in enumerate(externo) if dentro_menor(*p) and not dentro_menor(*externo[i - 1]))
+    externo = externo[k:] + externo[:k]
+    arco_ext = [p for p in externo if not dentro_menor(*p)]
+    a0 = math.atan2(arco_ext[-1][1] - dz, arco_ext[-1][0] - dx)
+    a1 = math.atan2(arco_ext[0][1] - dz, arco_ext[0][0] - dx)
+    # dos dois sentidos possíveis, usa o arco que fica dentro do círculo maior
+    for sentido in (1, -1):
+        delta = (a1 - a0) % (2 * math.pi) if sentido == 1 else -((a0 - a1) % (2 * math.pi))
+        meio = a0 + delta / 2
+        if (dx + r * math.cos(meio)) ** 2 + (dz + r * math.sin(meio)) ** 2 < R ** 2:
+            break
+    interno = [(dx + r * math.cos(a0 + delta * j / 60), dz + r * math.sin(a0 + delta * j / 60)) for j in range(1, 60)]
+    return arco_ext + interno
 
 
 def base_redonda(r=1.55):
@@ -334,6 +378,105 @@ def cena_sos():
     renderizar("sos")
 
 
+def cena_chuveiro():
+    base_redonda()
+    # parede de azulejo e piso
+    caixa((1.7, 0.12, 1.9), (0, 0.75, B + 0.95), mat("azulejo", 0.35), 0.03)
+    for i in range(1, 4):
+        caixa((1.7, 0.125, 0.015), (0, 0.75, B + i * 0.48), mat("branco", 0.5), 0.0)
+    caixa((1.3, 1.0, 0.08), (0, 0.15, B + 0.04), mat("branco", 0.4), 0.03)
+    m = mat("metal", 0.25)
+    m.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.85
+    cilindro(0.04, 1.3, (0, 0.62, B + 1.1), m)
+    cilindro(0.04, 0.45, (0, 0.42, B + 1.75), m, rot=(math.radians(90), 0, 0))
+    cilindro(0.26, 0.1, (0, 0.2, B + 1.7), mat("branco", 0.3), rot=(math.radians(15), 0, 0))
+    cilindro(0.08, 0.12, (0.32, 0.62, B + 1.0), mat("terracota", 0.4), rot=(math.radians(90), 0, 0))
+    agua = mat("agua", 0.1)
+    for (x, y, z) in [(-0.12, 0.15, 1.35), (0.1, 0.2, 1.2), (0.0, 0.1, 1.0), (-0.15, 0.25, 0.85), (0.14, 0.12, 0.7), (-0.05, 0.18, 0.5), (0.08, 0.05, 0.35)]:
+        esfera(0.045, (x, y, B + z), agua, (1, 1, 1.5))
+    renderizar("chuveiro")
+
+
+# ---------------------------------------------------------------------
+# Ícones pequenos (sem base, para botões)
+# ---------------------------------------------------------------------
+def icone_sai():
+    caixa((0.1, 0.1, 1.1), (-0.35, 0.1, 0.55), mat("creme_escuro"), 0.02)
+    caixa((0.1, 0.1, 1.1), (0.35, 0.1, 0.55), mat("creme_escuro"), 0.02)
+    caixa((0.8, 0.1, 0.1), (0, 0.1, 1.1), mat("creme_escuro"), 0.02)
+    caixa((0.6, 0.02, 1.0), (0, 0.12, 0.52), mat("janela", 0.4, 1.0), 0.0)
+    ang = math.radians(-50)
+    caixa((0.62, 0.05, 1.0), (-0.3 + 0.31 * math.cos(ang), 0.1 + 0.31 * math.sin(ang), 0.52), mat("terracota"), 0.02, rot=(0, 0, ang))
+    # seta saindo
+    seta = [(-0.3, -0.07), (0.1, -0.07), (0.1, -0.2), (0.38, 0.0), (0.1, 0.2), (0.1, 0.07), (-0.3, 0.07)]
+    poligono([(x, z + 0.4) for x, z in seta], 0.12, (0.45, -0.55, 0), mat("dourado", 0.4), bevel=0.025)
+    renderizar("icone_sai")
+
+
+def icone_caminho():
+    corpo = mat("terracota", 0.45)
+    cilindro(0.5, 0.3, (0, 0, 0.6), corpo, rot=(math.radians(90), 0, 0), bevel=0.06)
+    cilindro(0.42, 0.04, (0, -0.15, 0.6), mat("branco", 0.4), rot=(math.radians(90), 0, 0), bevel=0.0)
+    caixa((0.05, 0.03, 0.28), (0, -0.18, 0.72), mat("escuro"), 0.01)
+    caixa((0.05, 0.03, 0.22), (0.08, -0.18, 0.55), mat("escuro"), 0.01, rot=(0, math.radians(-60), 0))
+    esfera(0.05, (0, -0.19, 0.6), mat("terracota", 0.3))
+    esfera(0.17, (-0.32, 0, 1.08), mat("dourado", 0.3))
+    esfera(0.17, (0.32, 0, 1.08), mat("dourado", 0.3))
+    cilindro(0.05, 0.2, (-0.3, 0, 0.12), mat("escuro"), rot=(0, math.radians(25), 0))
+    cilindro(0.05, 0.2, (0.3, 0, 0.12), mat("escuro"), rot=(0, math.radians(-25), 0))
+    renderizar("icone_caminho")
+
+
+def icone_cheguei():
+    verde = mat("verde", 0.4)
+    esfera(0.42, (0, 0, 1.0), verde)
+    cone(0.36, 0.0, 0.62, (0, 0, 0.55), verde, rot=(math.radians(180), 0, 0))
+    esfera(0.18, (0, -0.32, 1.02), mat("branco", 0.4), (1, 0.5, 1))
+    cilindro(0.35, 0.05, (0, 0, 0.03), mat("verde_escuro", 0.6), bevel=0.02)
+    renderizar("icone_cheguei")
+
+
+def icone_lua():
+    pts = [(x, z + 0.65) for x, z in pontos_lua()]
+    poligono(pts, 0.22, (0, 0, 0), mat("lavanda", 0.4), bevel=0.06)
+    esfera(0.08, (0.32, -0.2, 1.12), mat("dourado", 0.3))
+    esfera(0.055, (0.5, -0.05, 0.85), mat("dourado", 0.3))
+    renderizar("icone_lua")
+
+
+def icone_sino():
+    ouro = mat("dourado", 0.3)
+    cone(0.5, 0.26, 0.6, (0, 0, 0.55), ouro)
+    esfera(0.27, (0, 0, 0.85), ouro)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.5, minor_radius=0.06, location=(0, 0, 0.26))
+    acabamento(bpy.context.object, ouro)
+    esfera(0.11, (0, 0, 0.12), mat("terracota", 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.08, minor_radius=0.03, location=(0, 0, 1.15), rotation=(math.radians(90), 0, 0))
+    acabamento(bpy.context.object, ouro)
+    renderizar("icone_sino")
+
+
+def icone_recebida():
+    caixa((0.85, 0.7, 0.6), (-0.05, 0.05, 0.3), mat("papelao", 0.75), 0.02)
+    caixa((0.87, 0.15, 0.01), (-0.05, 0.05, 0.605), mat("fita", 0.5), 0.0)
+    caixa((0.15, 0.72, 0.61), (-0.05, 0.05, 0.3), mat("fita", 0.5), 0.0)
+    verde = mat("verde", 0.35)
+    cilindro(0.3, 0.1, (0.42, -0.42, 0.72), verde, rot=(math.radians(90), 0, math.radians(45)), bevel=0.04)
+    visto = [(-0.15, 0.0), (-0.05, -0.1), (0.16, 0.13), (0.11, 0.18), (-0.05, 0.02), (-0.1, 0.05)]
+    poligono([(x, z + 0.72) for x, z in visto], 0.05, (0.42 + 0.06 * 0.707, -0.42 - 0.06 * 0.707, 0), mat("branco", 0.4), bevel=0.01)
+    renderizar("icone_recebida")
+
+
+ICONES = {
+    "icone_sai": icone_sai,
+    "icone_caminho": icone_caminho,
+    "icone_cheguei": icone_cheguei,
+    "icone_lua": icone_lua,
+    "icone_sino": icone_sino,
+    "icone_recebida": icone_recebida,
+}
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -342,13 +485,18 @@ CENAS = {
     "cacto": cena_cacto,
     "sismografo": cena_sismografo,
     "sos": cena_sos,
+    "chuveiro": cena_chuveiro,
+    **ICONES,
 }
 
 if __name__ == "__main__":
     pedidas = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(CENAS)
     for nome in pedidas:
         limpar()
-        if nome == "sos":
+        if nome in ICONES:
+            preparar_cena(alvo_z=0.6, escala_camera=2.1, camera=(7, -7, 6.0))
+            bpy.context.scene.render.resolution_x = bpy.context.scene.render.resolution_y = 320
+        elif nome == "sos":
             preparar_cena(alvo_z=0.45, escala_camera=3.0, camera=(0, -5.5, 8), sombra=False)
         else:
             preparar_cena()
