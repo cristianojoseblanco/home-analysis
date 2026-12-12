@@ -342,20 +342,22 @@ async function telaInicio() {
       el('span', { class: 'texto-suave' }, `${c.comodos?.nome || 'Quarto'} · ${hora(c.criado_em)}`));
   } else {
     const quarto = comodos[0];
-    status = el('section', { class: 'card-status' },
-      el('span', { class: 'etiqueta verde' }, 'Agora'),
-      el('span', { class: 'titulo-status' }, 'Tudo tranquilo em casa'),
-      el('span', { class: 'texto-suave' },
-        [quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto',
-          encHoje ? ` · ${encHoje === 1 ? '1 encomenda pode chegar hoje' : `${encHoje} encomendas podem chegar hoje`}` : ''].join('')));
+    status = el('section', { class: 'card-status', style: 'flex-direction:row;align-items:center;gap:10px' },
+      el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:8px;min-width:0' },
+        el('span', { class: 'etiqueta verde' }, 'Agora'),
+        el('span', { class: 'titulo-status' }, 'Tudo tranquilo em casa'),
+        el('span', { class: 'texto-suave' },
+          [quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto',
+            encHoje ? ` · ${encHoje === 1 ? '1 encomenda pode chegar hoje' : `${encHoje} encomendas podem chegar hoje`}` : ''].join(''))),
+      el('img', { src: 'img/casa.webp', alt: '', width: '480', height: '480', style: 'width:118px;height:118px;flex-shrink:0;margin:-8px -6px -8px 0' }));
   }
 
   const projetos = [
-    { nome: 'Fora de casa', tipo: 'Segurança', ic: 'porta', rota: '#/fora', status: 'Ativo' },
-    { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', ic: 'cama', rota: '#/quarto', status: 'Ativo' },
-    { nome: 'Encomendas', tipo: 'Casa', ic: 'pacote', rota: '#/encomendas', status: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo' },
-    { nome: 'Cactos e erva-baleeira', tipo: 'Plantas', ic: 'planta', status: 'Em breve · ESP32' },
-    { nome: 'Sismógrafo', tipo: 'Ciência', ic: 'onda', status: 'Em breve · ESP32' },
+    { nome: 'Fora de casa', tipo: 'Segurança', img: 'porta', rota: '#/fora', status: 'Ativo' },
+    { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', img: 'quarto', rota: '#/quarto', status: 'Ativo' },
+    { nome: 'Encomendas', tipo: 'Casa', img: 'encomenda', rota: '#/encomendas', status: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo' },
+    { nome: 'Cactos e erva-baleeira', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32' },
+    { nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32' },
   ];
   const filtros = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
   const visiveis = projetos.filter((p) => S.filtro === 'Todos' || p.tipo === S.filtro);
@@ -375,7 +377,7 @@ async function telaInicio() {
       visiveis.map((p) => {
         const ativo = Boolean(p.rota);
         const filhos = [
-          el('div', { class: 'imagem' }, icone(p.ic, { cor: '#8A7F74', tam: 40, traco: 1.6 })),
+          el('div', { class: 'imagem' }, el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' })),
           el('span', { class: 'nome' }, p.nome),
           el('span', { class: 'tipo' }, p.tipo),
           el('div', { class: 'rodape' },
@@ -621,7 +623,7 @@ async function telaQuarto() {
   return el('div', { class: 'tela sem-nav' },
     el('div', { class: 'hero-quarto' },
       el('button', { type: 'button', class: 'botao-icone claro voltar', 'aria-label': 'Voltar', onclick: () => { S.editando = false; ir('#/inicio'); } }, icone('voltar', { tam: 20 })),
-      icone('cama', { cor: '#8A7F74', tam: 56, traco: 1.4 })),
+      el('img', { src: 'img/quarto.webp', alt: '', width: '480', height: '480', style: 'position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);width:230px;height:230px' })),
     el('div', { class: 'conteudo', style: 'padding-top:20px' },
       el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px' },
         el('div', {}, el('h1', { style: 'font-size:24px' }, q.nome), el('span', { class: 'mini' }, 'Bem-estar')),

@@ -1,0 +1,313 @@
+"""
+Home Analysis — miniaturas 3D dos projetos (Blender).
+
+Gera um PNG com fundo transparente para cada projeto, no mesmo estilo:
+objeto de "brinquedo" sobre uma base redonda, cores do app, luz suave.
+
+Como rodar:
+  • No Blender: aba Scripting → Open → este arquivo → Run Script
+    (os PNGs vão para a pasta "renders" ao lado deste arquivo).
+  • Sem abrir o Blender:  blender -b -P gerar_renders.py
+  • Só uma cena:          blender -b -P gerar_renders.py -- cacto
+
+Para mudar cores, tamanho da imagem ou qualidade, edite PARAMS abaixo.
+"""
+import math
+import os
+import sys
+
+import bpy
+
+# ---------------------------------------------------------------------
+# PARAMS — tudo que é ajustável fica aqui
+# ---------------------------------------------------------------------
+PARAMS = {
+    "resolucao": 768,          # pixels (quadrado)
+    "amostras": 64,            # qualidade do Cycles (mais = mais lento)
+    "pasta_saida": os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "renders"),
+    "cores": {
+        "base": "#E2D3C1",
+        "creme": "#F3E9DD",
+        "creme_escuro": "#E2D3C1",
+        "terracota": "#C2532B",
+        "pessego": "#F2A27E",
+        "escuro": "#2A2730",
+        "madeira": "#B98A5E",
+        "madeira_escura": "#8A5E3B",
+        "branco": "#FBF8F3",
+        "lavanda": "#B7A6D6",
+        "roxo": "#5B3E96",
+        "verde": "#6E9E5E",
+        "verde_escuro": "#4E7A45",
+        "terra": "#5A3E2E",
+        "papelao": "#C9A27A",
+        "fita": "#E8D3B0",
+        "janela": "#FFE7C2",
+        "rosa": "#E98AA8",
+        "vermelho": "#D7263D",
+    },
+}
+
+B = 0.16  # altura da base redonda (os objetos ficam em cima dela)
+
+
+# ---------------------------------------------------------------------
+# Utilitários
+# ---------------------------------------------------------------------
+def hex_rgb(h):
+    h = h.lstrip("#")
+    srgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb]
+    return (*lin, 1.0)
+
+
+_mats = {}
+
+
+def mat(nome, rugosidade=0.55, emissao=0.0):
+    chave = (nome, rugosidade, emissao)
+    if chave in _mats:
+        return _mats[chave]
+    m = bpy.data.materials.new(f"{nome}_{rugosidade}_{emissao}")
+    m.use_nodes = True
+    p = m.node_tree.nodes.get("Principled BSDF")
+    cor = hex_rgb(PARAMS["cores"][nome])
+    p.inputs["Base Color"].default_value = cor
+    p.inputs["Roughness"].default_value = rugosidade
+    if emissao:
+        p.inputs["Emission Color"].default_value = cor
+        p.inputs["Emission Strength"].default_value = emissao
+    _mats[chave] = m
+    return m
+
+
+def acabamento(obj, material, bevel=0.0, suave=True):
+    obj.data.materials.append(material)
+    if bevel:
+        mod = obj.modifiers.new("bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 4
+        mod.limit_method = "ANGLE"
+    if suave:
+        bpy.context.view_layer.objects.active = obj
+        try:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
+        except Exception:
+            bpy.ops.object.shade_smooth()
+    return obj
+
+
+def caixa(tam, loc, material, bevel=0.03, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
+    o = bpy.context.object
+    o.scale = tam
+    bpy.ops.object.transform_apply(scale=True)
+    return acabamento(o, material, bevel)
+
+
+def cilindro(r, altura, loc, material, rot=(0, 0, 0), vertices=48, bevel=0.02):
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=altura, location=loc, rotation=rot, vertices=vertices)
+    return acabamento(bpy.context.object, material, bevel)
+
+
+def esfera(r, loc, material, escala=(1, 1, 1)):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, segments=48, ring_count=24)
+    o = bpy.context.object
+    o.scale = escala
+    return acabamento(o, material)
+
+
+def cone(r1, r2, altura, loc, material, vertices=48, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_cone_add(radius1=r1, radius2=r2, depth=altura, location=loc, vertices=vertices, rotation=rot)
+    return acabamento(bpy.context.object, material, 0.02)
+
+
+def base_redonda(r=1.55):
+    cilindro(r, B, (0, 0, B / 2), mat("base", 0.7), vertices=96, bevel=0.05)
+
+
+# ---------------------------------------------------------------------
+# Cena: câmera, luz, sombra e render
+# ---------------------------------------------------------------------
+def limpar():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _mats.clear()
+
+
+def preparar_cena(alvo_z=0.6, escala_camera=4.2):
+    cena = bpy.context.scene
+    cena.render.engine = "CYCLES"
+    cena.cycles.device = "CPU"
+    cena.cycles.samples = PARAMS["amostras"]
+    cena.cycles.use_denoising = True
+    cena.render.film_transparent = True
+    cena.render.resolution_x = PARAMS["resolucao"]
+    cena.render.resolution_y = PARAMS["resolucao"]
+    cena.render.image_settings.file_format = "PNG"
+    cena.render.image_settings.color_mode = "RGBA"
+    cena.view_settings.view_transform = "Standard"
+
+    mundo = bpy.data.worlds.new("mundo")
+    mundo.use_nodes = True
+    fundo = mundo.node_tree.nodes["Background"]
+    fundo.inputs["Color"].default_value = hex_rgb("#FFF4E8")
+    fundo.inputs["Strength"].default_value = 0.45
+    cena.world = mundo
+
+    bpy.ops.object.empty_add(location=(0, 0, alvo_z))
+    alvo = bpy.context.object
+
+    bpy.ops.object.camera_add(location=(7, -7, 6.6))
+    cam = bpy.context.object
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = escala_camera
+    c = cam.constraints.new("TRACK_TO")
+    c.target = alvo
+    cena.camera = cam
+
+    bpy.ops.object.light_add(type="SUN", location=(-2, -4, 10))
+    sol = bpy.context.object
+    sol.data.energy = 2.4
+    sol.data.angle = math.radians(18)
+    c = sol.constraints.new("TRACK_TO")
+    c.target = alvo
+
+    # chão invisível que só recebe a sombra
+    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
+    chao = bpy.context.object
+    chao.is_shadow_catcher = True
+
+
+def renderizar(nome):
+    os.makedirs(PARAMS["pasta_saida"], exist_ok=True)
+    caminho = os.path.join(PARAMS["pasta_saida"], f"{nome}.png")
+    bpy.context.scene.render.filepath = caminho
+    bpy.ops.render.render(write_still=True)
+    print("ok:", caminho)
+
+
+# ---------------------------------------------------------------------
+# Objetos
+# ---------------------------------------------------------------------
+def cena_casa():
+    base_redonda()
+    caixa((1.5, 1.2, 0.95), (0, 0, B + 0.475), mat("creme"), 0.04)
+    cone(1.22, 0, 0.75, (0, 0, B + 0.95 + 0.37), mat("terracota", 0.6), vertices=4, rot=(0, 0, math.radians(45)))
+    caixa((0.18, 0.18, 0.45), (0.38, 0.22, B + 1.45), mat("creme_escuro"), 0.02)
+    caixa((0.32, 0.06, 0.52), (0.33, -0.6, B + 0.26), mat("madeira_escura"), 0.02)
+    esfera(0.03, (0.43, -0.64, B + 0.26), mat("pessego", 0.3))
+    caixa((0.34, 0.05, 0.3), (-0.33, -0.6, B + 0.55), mat("janela", 0.3, 0.6), 0.015)
+    caixa((0.05, 0.3, 0.3), (0.75, -0.05, B + 0.55), mat("janela", 0.3, 0.6), 0.015)
+    cilindro(0.06, 0.35, (-1.05, 0.55, B + 0.17), mat("madeira_escura"))
+    esfera(0.32, (-1.05, 0.55, B + 0.55), mat("verde"))
+    esfera(0.2, (1.0, -0.85, B + 0.18), mat("verde_escuro"), (1, 1, 0.8))
+    renderizar("casa")
+
+
+def cena_porta():
+    base_redonda()
+    caixa((0.12, 0.14, 1.55), (-0.5, 0, B + 0.775), mat("creme_escuro"), 0.02)
+    caixa((0.12, 0.14, 1.55), (0.5, 0, B + 0.775), mat("creme_escuro"), 0.02)
+    caixa((1.12, 0.14, 0.12), (0, 0, B + 1.55), mat("creme_escuro"), 0.02)
+    # porta entreaberta (dobradiça no lado esquerdo)
+    ang = math.radians(-38)
+    w = 0.86
+    cx = -0.44 + (w / 2) * math.cos(ang)
+    cy = (w / 2) * math.sin(ang)
+    caixa((w, 0.06, 1.46), (cx, cy, B + 0.75), mat("terracota", 0.55), 0.02, rot=(0, 0, ang))
+    kx = -0.44 + (w - 0.1) * math.cos(ang)
+    ky = (w - 0.1) * math.sin(ang) - 0.05
+    esfera(0.04, (kx, ky, B + 0.75), mat("pessego", 0.3))
+    caixa((0.9, 0.5, 0.03), (0, -0.62, B + 0.015), mat("escuro", 0.8), 0.01)
+    # luz de dentro
+    caixa((0.86, 0.02, 1.4), (0, 0.05, B + 0.72), mat("janela", 0.4, 1.2), 0.0)
+    cilindro(0.17, 0.3, (0.95, -0.35, B + 0.15), mat("terracota"))
+    esfera(0.2, (0.95, -0.35, B + 0.42), mat("verde"), (1, 1, 1.1))
+    renderizar("porta")
+
+
+def cena_quarto():
+    base_redonda()
+    caixa((1.1, 1.55, 0.24), (-0.15, 0.05, B + 0.14), mat("madeira"), 0.03)
+    caixa((1.1, 0.1, 0.62), (-0.15, 0.82, B + 0.33), mat("madeira_escura"), 0.03)
+    caixa((1.0, 1.45, 0.18), (-0.15, 0.03, B + 0.35), mat("branco", 0.7), 0.06)
+    caixa((1.05, 0.92, 0.07), (-0.15, -0.25, B + 0.46), mat("lavanda", 0.8), 0.03)
+    caixa((0.7, 0.3, 0.13), (-0.15, 0.56, B + 0.5), mat("branco", 0.7), 0.06)
+    caixa((0.36, 0.36, 0.38), (0.75, 0.6, B + 0.19), mat("madeira"), 0.03)
+    cilindro(0.03, 0.3, (0.75, 0.6, B + 0.53), mat("escuro"))
+    cone(0.16, 0.09, 0.18, (0.75, 0.6, B + 0.72), mat("pessego", 0.5, 0.8))
+    cilindro(0.55, 0.02, (0.65, -0.65, B + 0.01), mat("roxo", 0.9), vertices=64, bevel=0.005)
+    renderizar("quarto")
+
+
+def cena_encomenda():
+    base_redonda()
+    caixa((0.95, 0.75, 0.62), (-0.1, -0.05, B + 0.31), mat("papelao", 0.75), 0.02)
+    caixa((0.97, 0.16, 0.01), (-0.1, -0.05, B + 0.625), mat("fita", 0.5), 0.0)
+    caixa((0.16, 0.77, 0.63), (-0.1, -0.05, B + 0.31), mat("fita", 0.5), 0.0)
+    caixa((0.3, 0.01, 0.2), (0.15, -0.43, B + 0.36), mat("branco", 0.5), 0.0)
+    rot = (0, 0, math.radians(18))
+    caixa((0.55, 0.48, 0.38), (-0.12, -0.02, B + 0.62 + 0.19), mat("papelao", 0.75), 0.02, rot=rot)
+    caixa((0.57, 0.11, 0.01), (-0.12, -0.02, B + 0.62 + 0.385), mat("fita", 0.5), 0.0, rot=rot)
+    caixa((0.42, 0.36, 0.3), (0.85, 0.35, B + 0.15), mat("terracota", 0.6), 0.03, rot=(0, 0, math.radians(-12)))
+    renderizar("encomenda")
+
+
+def cena_cacto():
+    base_redonda()
+    cilindro(0.38, 0.5, (0, 0, B + 0.25), mat("terracota", 0.7))
+    cilindro(0.43, 0.12, (0, 0, B + 0.5), mat("terracota", 0.7))
+    cilindro(0.37, 0.02, (0, 0, B + 0.555), mat("terra", 0.9))
+    verde = mat("verde", 0.6)
+    cilindro(0.17, 0.75, (0, 0, B + 0.93), verde, vertices=12, bevel=0.06)
+    esfera(0.17, (0, 0, B + 1.3), verde)
+    # braços
+    cilindro(0.09, 0.22, (0.2, 0, B + 0.95), verde, rot=(0, math.radians(90), 0), vertices=10, bevel=0.03)
+    cilindro(0.09, 0.3, (0.3, 0, B + 1.1), verde, vertices=10, bevel=0.03)
+    esfera(0.09, (0.3, 0, B + 1.25), verde)
+    cilindro(0.08, 0.2, (-0.18, 0, B + 0.82), verde, rot=(0, math.radians(90), 0), vertices=10, bevel=0.03)
+    cilindro(0.08, 0.22, (-0.27, 0, B + 0.93), verde, vertices=10, bevel=0.03)
+    esfera(0.08, (-0.27, 0, B + 1.04), verde)
+    esfera(0.07, (0, 0, B + 1.47), mat("rosa", 0.5), (1, 1, 0.7))
+    # vasinho com suculenta
+    cilindro(0.2, 0.26, (0.9, -0.45, B + 0.13), mat("creme", 0.6))
+    esfera(0.17, (0.9, -0.45, B + 0.32), mat("verde_escuro", 0.6), (1, 1, 0.75))
+    renderizar("cacto")
+
+
+def cena_sismografo():
+    base_redonda()
+    caixa((1.4, 0.8, 0.2), (0, 0, B + 0.1), mat("escuro", 0.5), 0.04)
+    caixa((0.1, 0.14, 0.5), (-0.58, 0.1, B + 0.45), mat("creme_escuro"), 0.02)
+    caixa((0.1, 0.14, 0.5), (0.58, 0.1, B + 0.45), mat("creme_escuro"), 0.02)
+    cilindro(0.26, 1.06, (0, 0.1, B + 0.66), mat("branco", 0.6), rot=(0, math.radians(90), 0))
+    # linhas do sismograma em volta do papel
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.262, minor_radius=0.012, location=(-0.12, 0.1, B + 0.66), rotation=(0, math.radians(90), 0))
+    acabamento(bpy.context.object, mat("vermelho", 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.262, minor_radius=0.008, location=(0.2, 0.1, B + 0.66), rotation=(0, math.radians(90), 0))
+    acabamento(bpy.context.object, mat("terracota", 0.4))
+    # haste com a caneta encostando no papel
+    cilindro(0.035, 0.85, (0.15, -0.3, B + 0.62), mat("madeira_escura"))
+    caixa((0.06, 0.42, 0.05), (0.15, -0.12, B + 1.02), mat("terracota"), 0.01)
+    cone(0.04, 0.0, 0.1, (0.15, 0.06, B + 0.95), mat("vermelho", 0.4), rot=(math.radians(180), 0, 0))
+    esfera(0.1, (0.15, -0.3, B + 1.05), mat("pessego", 0.4))
+    # caixinha do ESP32
+    caixa((0.3, 0.22, 0.1), (-0.45, -0.25, B + 0.25), mat("verde_escuro", 0.4), 0.015)
+    renderizar("sismografo")
+
+
+CENAS = {
+    "casa": cena_casa,
+    "porta": cena_porta,
+    "quarto": cena_quarto,
+    "encomenda": cena_encomenda,
+    "cacto": cena_cacto,
+    "sismografo": cena_sismografo,
+}
+
+if __name__ == "__main__":
+    pedidas = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(CENAS)
+    for nome in pedidas:
+        limpar()
+        preparar_cena()
+        CENAS[nome]()
