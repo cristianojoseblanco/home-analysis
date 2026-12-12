@@ -1,0 +1,793 @@
+// Home Analysis — app (PWA)
+// Telas: login, primeira casa, Início, Fora de casa, Quarto, Perfil.
+// Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
+
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { SUPABASE_URL, SUPABASE_KEY, DIAS_LIMPEZA_SOS } from './config.js';
+
+// ---------------------------------------------------------------------
+// Utilitários de interface
+// ---------------------------------------------------------------------
+const ICONES = {
+  voltar: '<path d="M15 18l-6-6 6-6"/>',
+  sino: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  seta: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+  casa: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  grafico: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  saida: '<path d="M14 4h5v16h-5"/><path d="M10 12H3"/><path d="M6 8l-4 4 4 4"/>',
+  relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  chegada: '<path d="M12 22s7-6 7-12a7 7 0 1 0-14 0c0 6 7 12 7 12z"/><path d="M9 10l2 2 4-4"/>',
+  lua: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  telefone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  porta: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M3 21h18"/><circle cx="14.5" cy="12" r="1"/>',
+  cama: '<path d="M3 18V7"/><path d="M3 14h18v4"/><path d="M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="2"/>',
+  planta: '<path d="M12 21V9"/><path d="M12 13c-3 0-5-2-5-5 3 0 5 2 5 5z"/><path d="M12 11c0-3 2-5 5-5 0 3-2 5-5 5z"/><path d="M7 21h10"/>',
+  onda: '<path d="M2 12h4l2-6 4 12 3-9 2 3h5"/>',
+  lixeira: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
+  mais: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+};
+
+function icone(nome, { cor = 'currentColor', tam = 22, traco = 2 } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', tam);
+  svg.setAttribute('height', tam);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', cor);
+  svg.setAttribute('stroke-width', traco);
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = ICONES[nome]; // conteúdo fixo do próprio app
+  return svg;
+}
+
+// Cria elementos sem innerHTML (texto do usuário nunca vira HTML).
+function el(tag, attrs = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'value') e.value = v;
+    else if (v === true) e.setAttribute(k, '');
+    else e.setAttribute(k, v);
+  }
+  for (const f of filhos.flat(Infinity)) {
+    if (f === null || f === undefined || f === false) continue;
+    e.append(f instanceof Node ? f : document.createTextNode(String(f)));
+  }
+  return e;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+
+const fmtHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const hora = (iso) => fmtHora.format(new Date(iso));
+function inicioDoDia() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); }
+
+function ir(rota) { if (location.hash === rota) render(); else location.hash = rota; }
+
+// ---------------------------------------------------------------------
+// Supabase e estado
+// ---------------------------------------------------------------------
+const configurado = !SUPABASE_URL.startsWith('COLE_') && !SUPABASE_KEY.startsWith('COLE_');
+const sb = configurado ? createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+}) : null;
+
+const S = {
+  sessao: null,
+  perfil: null,
+  vinculos: [],      // casas em que sou morador
+  casaId: null,
+  moradores: [],     // moradores da casa atual
+  nomes: {},         // user_id -> nome
+  destino: '',
+  filtro: 'Todos',
+  checks: {},
+  editando: false,
+  canal: null,
+};
+
+// Lança erro legível se o Supabase recusar.
+function ok({ data, error }) {
+  if (error) {
+    const m = error.message || 'Algo deu errado.';
+    toast(m.includes('row-level security') ? 'Você não tem permissão para isso.' : m);
+    throw error;
+  }
+  return data;
+}
+
+const uid = () => S.sessao?.user?.id;
+const vinculoAtual = () => S.vinculos.find((v) => v.casa_id === S.casaId);
+const ehAdmin = () => vinculoAtual()?.papel === 'admin';
+const nome = (id) => S.nomes[id] || 'Alguém';
+
+async function carregarContexto() {
+  if (!S.sessao) {
+    Object.assign(S, { perfil: null, vinculos: [], casaId: null, moradores: [], nomes: {} });
+    return;
+  }
+  S.perfil = ok(await sb.from('perfis').select('id, nome').eq('id', uid()).maybeSingle());
+  S.vinculos = ok(await sb.from('moradores')
+    .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade )')
+    .eq('user_id', uid()));
+  const salvo = localStorage.getItem('ha_casa');
+  S.casaId = S.vinculos.some((v) => v.casa_id === salvo) ? salvo : (S.vinculos[0]?.casa_id || null);
+  await carregarMoradores();
+  assinarTempoReal();
+}
+
+async function carregarMoradores() {
+  if (!S.casaId) { S.moradores = []; S.nomes = {}; return; }
+  S.moradores = ok(await sb.from('moradores')
+    .select('user_id, papel, compartilha_deslocamentos, perfis ( nome )')
+    .eq('casa_id', S.casaId));
+  S.nomes = Object.fromEntries(S.moradores.map((m) => [m.user_id, m.perfis?.nome || 'Morador']));
+}
+
+async function trocarCasa(id) {
+  S.casaId = id;
+  localStorage.setItem('ha_casa', id);
+  await carregarMoradores();
+  assinarTempoReal();
+  render();
+}
+
+// Atualiza a tela quando algo muda no banco (SOS, saídas, quarto...).
+let tempoRealTimer;
+function assinarTempoReal() {
+  if (S.canal) { sb.removeChannel(S.canal); S.canal = null; }
+  if (!S.casaId) return;
+  const aoMudar = () => {
+    clearTimeout(tempoRealTimer);
+    tempoRealTimer = setTimeout(() => {
+      const r = location.hash || '#/inicio';
+      if (['#/inicio', '#/fora', '#/quarto'].includes(r) && !S.editando) render();
+    }, 300);
+  };
+  const filtro = `casa_id=eq.${S.casaId}`;
+  S.canal = sb.channel(`casa-${S.casaId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_sos', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'deslocamentos', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'comodos', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
+    .subscribe();
+}
+
+// ---------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------
+const raiz = document.getElementById('app');
+let renderSeq = 0;
+
+async function render() {
+  const seq = ++renderSeq;
+  let tela;
+  try {
+    if (!configurado) tela = telaConfig();
+    else if (!S.sessao) tela = telaLogin();
+    else if (!S.vinculos.length) tela = telaSemCasa();
+    else {
+      const rota = location.hash || '#/inicio';
+      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/perfil': telaPerfil };
+      tela = await (telas[rota] || telaInicio)();
+    }
+  } catch (e) {
+    console.error(e);
+    tela = el('div', { class: 'carregando' }, 'Não deu para carregar agora. ',
+      el('button', { class: 'link', onclick: () => render() }, 'Tentar de novo'));
+  }
+  if (seq !== renderSeq) return; // uma tela mais nova já foi pedida
+  raiz.replaceChildren(tela);
+}
+
+function nav(ativa) {
+  const item = (rota, rotulo, ic, extra = {}) => el('button', {
+    type: 'button', class: ativa === rota ? 'ativo' : '', 'aria-label': rotulo,
+    'aria-current': ativa === rota ? 'page' : null,
+    onclick: extra.onclick || (() => ir(rota)),
+  }, icone(ic, { tam: 24 }), rotulo);
+  return el('nav', { class: 'nav', 'aria-label': 'Navegação principal' },
+    item('#/inicio', 'Início', 'casa'),
+    item('#/graficos', 'Gráficos', 'grafico', { onclick: () => toast('Os gráficos chegam junto com os ESP32.') }),
+    item('#/fora', 'Alertas', 'sino'),
+    item('#/perfil', 'Perfil', 'perfil'));
+}
+
+function cabecalho(titulo, voltar = '#/inicio') {
+  return el('header', { class: 'cabecalho' },
+    el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Voltar', onclick: () => ir(voltar) }, icone('voltar', { tam: 20 })),
+    el('h1', {}, titulo),
+    el('span'));
+}
+
+// ---------------------------------------------------------------------
+// Tela: configuração faltando
+// ---------------------------------------------------------------------
+function telaConfig() {
+  return el('main', { class: 'login' },
+    el('h1', { class: 'sora', style: 'font-size:24px' }, 'Falta configurar'),
+    el('p', { class: 'texto-suave' }, 'Preencha a Project URL e a chave pública do Supabase no arquivo app/config.js.'));
+}
+
+// ---------------------------------------------------------------------
+// Tela: login por código no e-mail
+// ---------------------------------------------------------------------
+function telaLogin() {
+  const estado = { email: '', enviado: false };
+  const caixa = el('div', { style: 'display:flex;flex-direction:column;gap:16px' });
+
+  function passoEmail() {
+    const email = el('input', { class: 'input', type: 'email', autocomplete: 'email', inputmode: 'email', placeholder: 'seu@email.com', required: true });
+    const nomeIn = el('input', { class: 'input', type: 'text', autocomplete: 'given-name', placeholder: 'Ex.: Cristiano' });
+    const botao = el('button', { class: 'botao', type: 'submit' }, 'Receber código');
+    const form = el('form', { style: 'display:flex;flex-direction:column;gap:14px', onsubmit: async (ev) => {
+      ev.preventDefault();
+      botao.disabled = true;
+      try {
+        estado.email = email.value.trim().toLowerCase();
+        const dados = nomeIn.value.trim() ? { nome: nomeIn.value.trim() } : undefined;
+        ok(await sb.auth.signInWithOtp({ email: estado.email, options: { shouldCreateUser: true, data: dados } }));
+        toast('Código enviado. Confira seu e-mail.');
+        passoCodigo();
+      } catch { botao.disabled = false; }
+    } },
+      el('label', { class: 'campo' }, el('span', {}, 'E-mail'), email),
+      el('label', { class: 'campo' }, el('span', {}, 'Seu nome ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(só no primeiro acesso)')), nomeIn),
+      botao);
+    caixa.replaceChildren(form);
+  }
+
+  function passoCodigo() {
+    const codigo = el('input', { class: 'input', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '10', placeholder: '000000', required: true, style: 'letter-spacing:6px;font-size:22px;text-align:center' });
+    const botao = el('button', { class: 'botao', type: 'submit' }, 'Entrar');
+    const form = el('form', { style: 'display:flex;flex-direction:column;gap:14px', onsubmit: async (ev) => {
+      ev.preventDefault();
+      botao.disabled = true;
+      try {
+        ok(await sb.auth.verifyOtp({ email: estado.email, token: codigo.value.trim(), type: 'email' }));
+      } catch { botao.disabled = false; }
+    } },
+      el('p', { class: 'texto-suave', style: 'margin:0' }, 'Enviamos um código para ', el('b', {}, estado.email), '. Digite aqui:'),
+      el('label', { class: 'campo' }, el('span', { class: 'oculto' }, 'Código'), codigo),
+      botao,
+      el('button', { type: 'button', class: 'link', onclick: passoEmail }, 'Usar outro e-mail'));
+    caixa.replaceChildren(form);
+    codigo.focus();
+  }
+
+  passoEmail();
+  return el('main', { class: 'login' },
+    el('div', { class: 'marca' },
+      el('img', { src: 'icons/icon-192.png', alt: '' }),
+      el('div', {}, el('h1', { style: 'font-size:24px' }, 'Home Analysis'), el('div', { class: 'texto-suave' }, 'A casa num lugar só'))),
+    caixa);
+}
+
+// ---------------------------------------------------------------------
+// Tela: ainda sem casa
+// ---------------------------------------------------------------------
+function telaSemCasa() {
+  const nomeCasa = el('input', { class: 'input', placeholder: 'Ex.: São Bernardo', required: true });
+  const cidade = el('input', { class: 'input', placeholder: 'Ex.: São Bernardo do Campo' });
+  const botao = el('button', { class: 'botao', type: 'submit' }, 'Criar casa');
+  return el('main', { class: 'login' },
+    el('h1', { style: 'font-size:24px' }, `Olá, ${S.perfil?.nome || ''}!`),
+    el('div', { class: 'card' },
+      el('h2', { style: 'font-size:16px' }, 'Vai entrar numa casa que já existe?'),
+      el('p', { class: 'texto-suave', style: 'margin:0' }, 'Peça para um admin da casa te adicionar com este e-mail:'),
+      el('b', {}, S.sessao.user.email),
+      el('button', { class: 'botao contorno', type: 'button', onclick: async () => { await carregarContexto(); render(); } }, 'Já me adicionaram, atualizar')),
+    el('form', { class: 'card', onsubmit: async (ev) => {
+      ev.preventDefault();
+      botao.disabled = true;
+      try {
+        const id = ok(await sb.rpc('criar_casa', { p_nome: nomeCasa.value.trim(), p_cidade: cidade.value.trim() || null }));
+        localStorage.setItem('ha_casa', id);
+        await carregarContexto();
+        ir('#/inicio');
+      } catch { botao.disabled = false; }
+    } },
+      el('h2', { style: 'font-size:16px' }, 'Ou crie uma casa nova (você vira admin)'),
+      el('label', { class: 'campo' }, el('span', {}, 'Nome da casa'), nomeCasa),
+      el('label', { class: 'campo' }, el('span', {}, 'Cidade'), cidade),
+      botao),
+    el('button', { class: 'link', type: 'button', onclick: () => sb.auth.signOut() }, 'Sair'));
+}
+
+// ---------------------------------------------------------------------
+// Tela: Início
+// ---------------------------------------------------------------------
+async function telaInicio() {
+  const [sosAbertos, chamadasAbertas, comodos] = await Promise.all([
+    sb.from('pedidos_sos').select('id, user_id, criado_em').eq('casa_id', S.casaId).is('resolvido_em', null).then(ok),
+    sb.from('chamadas_ajuda').select('id, user_id, criado_em, comodos!inner ( casa_id, nome )')
+      .eq('comodos.casa_id', S.casaId).is('atendida_em', null).then(ok),
+    sb.from('comodos').select('id, nome, nao_incomodar').eq('casa_id', S.casaId).order('criado_em').then(ok),
+  ]);
+
+  const seletor = el('select', { class: 'seletor-casa', 'aria-label': 'Casa', onchange: (e) => trocarCasa(e.target.value) },
+    S.vinculos.map((v) => el('option', { value: v.casa_id, selected: v.casa_id === S.casaId }, v.casas?.nome || 'Casa')));
+
+  let status;
+  if (sosAbertos.length) {
+    const s = sosAbertos[0];
+    status = el('button', { type: 'button', class: 'card-status alerta', style: 'border:none;text-align:left', onclick: () => ir('#/fora') },
+      el('span', { class: 'etiqueta vermelha' }, 'SOS'),
+      el('span', { class: 'titulo-status' }, `${nome(s.user_id)} pediu ajuda`),
+      el('span', { class: 'texto-suave' }, `Às ${hora(s.criado_em)}. Toque para ver.`));
+  } else if (chamadasAbertas.length) {
+    const c = chamadasAbertas[0];
+    status = el('button', { type: 'button', class: 'card-status alerta', style: 'border:none;text-align:left', onclick: () => ir('#/quarto') },
+      el('span', { class: 'etiqueta vermelha' }, 'Ajuda'),
+      el('span', { class: 'titulo-status' }, `${nome(c.user_id)} chamou ajuda`),
+      el('span', { class: 'texto-suave' }, `${c.comodos?.nome || 'Quarto'} · ${hora(c.criado_em)}`));
+  } else {
+    const quarto = comodos[0];
+    status = el('section', { class: 'card-status' },
+      el('span', { class: 'etiqueta verde' }, 'Agora'),
+      el('span', { class: 'titulo-status' }, 'Tudo tranquilo em casa'),
+      el('span', { class: 'texto-suave' },
+        quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto'));
+  }
+
+  const projetos = [
+    { nome: 'Fora de casa', tipo: 'Segurança', ic: 'porta', rota: '#/fora', status: 'Ativo' },
+    { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', ic: 'cama', rota: '#/quarto', status: 'Ativo' },
+    { nome: 'Cactos e erva-baleeira', tipo: 'Plantas', ic: 'planta', status: 'Em breve · ESP32' },
+    { nome: 'Sismógrafo', tipo: 'Ciência', ic: 'onda', status: 'Em breve · ESP32' },
+  ];
+  const filtros = ['Todos', 'Segurança', 'Bem-estar', 'Plantas', 'Ciência'];
+  const visiveis = projetos.filter((p) => S.filtro === 'Todos' || p.tipo === S.filtro);
+
+  return el('div', { class: 'tela' },
+    el('section', { class: 'topo-escuro' },
+      el('div', { class: 'topo-linha' },
+        el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, el('span', { class: 'rotulo-claro' }, 'Casa'), seletor),
+        el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/fora') }, icone('sino', { tam: 20 })))),
+    status,
+    el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar projetos' },
+      filtros.map((f) => el('button', { type: 'button', class: `chip${S.filtro === f ? ' ativo' : ''}`, 'aria-pressed': String(S.filtro === f), onclick: () => { S.filtro = f; render(); } }, f))),
+    el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' },
+      el('h2', {}, 'Projetos'),
+      el('span', { class: 'mini' }, '2 ativos · 2 em breve')),
+    el('div', { class: 'grade-projetos' },
+      visiveis.map((p) => {
+        const ativo = Boolean(p.rota);
+        const filhos = [
+          el('div', { class: 'imagem' }, icone(p.ic, { cor: '#8A7F74', tam: 40, traco: 1.6 })),
+          el('span', { class: 'nome' }, p.nome),
+          el('span', { class: 'tipo' }, p.tipo),
+          el('div', { class: 'rodape' },
+            el('span', { style: `font-size:13px;font-weight:600;color:${ativo ? 'var(--verde)' : 'var(--suave)'}` }, p.status),
+            ativo ? el('span', { class: 'seta' }, icone('seta', { cor: '#fff', tam: 18 })) : null),
+        ];
+        return ativo
+          ? el('button', { type: 'button', class: 'card-projeto', onclick: () => ir(p.rota) }, filhos)
+          : el('div', { class: 'card-projeto desligado' }, filhos);
+      })),
+    nav('#/inicio'));
+}
+
+// ---------------------------------------------------------------------
+// Tela: Fora de casa
+// ---------------------------------------------------------------------
+const ROTULOS = {
+  saiu: (d) => (d ? `Saí de casa · indo para: ${d}` : 'Saí de casa'),
+  a_caminho: (d) => (d ? `Estou a caminho · ${d}` : 'Estou a caminho'),
+  chegou_destino: (d) => (d ? `Cheguei bem no destino: ${d}` : 'Cheguei bem no destino'),
+};
+const CORES = { saiu: '#D9A21B', a_caminho: '#C2532B', chegou_destino: '#2F7D52', sos: '#D7263D', sos_ok: '#3B7DD8' };
+
+function posicaoAtual() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(p.coords),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+  });
+}
+
+async function dispararSos() {
+  navigator.vibrate?.(200);
+  toast('Enviando SOS…');
+  const c = await posicaoAtual();
+  ok(await sb.from('pedidos_sos').insert({
+    casa_id: S.casaId,
+    latitude: c ? c.latitude : null,
+    longitude: c ? c.longitude : null,
+    precisao_m: c ? Math.round(c.accuracy) : null,
+  }));
+  toast(c ? 'SOS enviado com sua localização.' : 'SOS enviado (sem localização: permissão negada ou indisponível).');
+  render();
+}
+
+function botaoSos() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const anel = document.createElementNS(NS, 'svg');
+  anel.setAttribute('class', 'anel');
+  anel.setAttribute('viewBox', '0 0 184 184');
+  anel.setAttribute('aria-hidden', 'true');
+  const circ = document.createElementNS(NS, 'circle');
+  circ.setAttribute('cx', '92'); circ.setAttribute('cy', '92'); circ.setAttribute('r', '85');
+  anel.append(circ);
+
+  let timer = null;
+  const b = el('button', { type: 'button', class: 'botao-sos', 'aria-label': 'SOS: segure por 3 segundos para pedir ajuda e enviar sua localização atual' }, anel, 'SOS');
+  const parar = () => { clearTimeout(timer); timer = null; b.classList.remove('segurando'); };
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    b.classList.add('segurando');
+    timer = setTimeout(() => { parar(); dispararSos().catch(() => {}); }, 3000);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, parar));
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Teclado: segurar Enter/Espaço por 3 s
+  b.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && !timer) {
+      e.preventDefault();
+      b.classList.add('segurando');
+      timer = setTimeout(() => { parar(); dispararSos().catch(() => {}); }, 3000);
+    }
+  });
+  b.addEventListener('keyup', parar);
+  return b;
+}
+
+async function registrarDeslocamento(tipo) {
+  const destino = S.destino.trim() || null;
+  ok(await sb.from('deslocamentos').insert({ casa_id: S.casaId, tipo, destino }));
+  toast('Registrado.');
+  render();
+}
+
+async function telaFora() {
+  const hoje = inicioDoDia();
+  const [abertos, sosHoje, desloc] = await Promise.all([
+    sb.from('pedidos_sos').select('id, user_id, criado_em, latitude, longitude, precisao_m, respostas_sos ( user_id )')
+      .eq('casa_id', S.casaId).is('resolvido_em', null).order('criado_em', { ascending: false }).then(ok),
+    sb.from('pedidos_sos').select('id, user_id, criado_em, resolvido_em, resolvido_por')
+      .eq('casa_id', S.casaId).gte('criado_em', hoje).then(ok),
+    sb.from('deslocamentos').select('id, user_id, tipo, destino, criado_em')
+      .eq('casa_id', S.casaId).gte('criado_em', hoje).order('criado_em', { ascending: false }).limit(60).then(ok),
+  ]);
+
+  const alertas = abertos.map((s) => {
+    const indo = (s.respostas_sos || []).map((r) => nome(r.user_id));
+    const jaVou = (s.respostas_sos || []).some((r) => r.user_id === uid());
+    return el('section', { class: 'alerta-sos', role: 'alert' },
+      el('span', { class: 'topo' }, `PEDIDO DE AJUDA ABERTO · ${hora(s.criado_em)}`),
+      el('span', { class: 'sora', style: 'font-size:17px;font-weight:700' }, `${nome(s.user_id)} pediu ajuda`),
+      s.latitude != null
+        ? el('a', { class: 'link', href: `https://maps.apple.com/?ll=${s.latitude},${s.longitude}&q=SOS`, target: '_blank', rel: 'noopener', style: 'text-align:left;display:flex;align-items:center' },
+          `Ver localização no mapa${s.precisao_m ? ` (±${s.precisao_m} m)` : ''}`)
+        : el('span', { class: 'texto-suave' }, 'Localização não enviada.'),
+      indo.length ? el('span', { class: 'texto-suave' }, `Indo: ${indo.join(', ')}`) : null,
+      el('div', { class: 'duas-colunas', style: 'margin-top:4px' },
+        el('button', { type: 'button', class: 'botao vermelho', disabled: jaVou, onclick: async () => { ok(await sb.rpc('responder_sos', { p_sos: s.id })); render(); } }, jaVou ? 'Indo ✓' : 'Estou indo'),
+        el('button', { type: 'button', class: 'botao contorno', onclick: async () => { ok(await sb.rpc('resolver_sos', { p_sos: s.id })); toast('Marcado como resolvido.'); render(); } }, 'Resolvido')));
+  });
+
+  const eventos = [
+    ...desloc.map((d) => ({ quando: d.criado_em, quem: d.user_id, texto: ROTULOS[d.tipo](d.destino), cor: CORES[d.tipo] })),
+    ...sosHoje.map((s) => ({ quando: s.criado_em, quem: s.user_id, texto: s.resolvido_em ? `Pediu ajuda (SOS) · resolvido às ${hora(s.resolvido_em)}` : 'Pediu ajuda (SOS)', cor: s.resolvido_em ? CORES.sos_ok : CORES.sos })),
+  ].sort((a, b) => b.quando.localeCompare(a.quando));
+
+  const compartilho = vinculoAtual()?.compartilha_deslocamentos;
+  const destino = el('input', { class: 'input', type: 'text', maxlength: '80', placeholder: 'Ex.: trabalho, casa da mãe', value: S.destino, oninput: (e) => { S.destino = e.target.value; } });
+
+  const acao = (tipo, rotulo, ic, cor, fundo) => el('button', { type: 'button', class: 'acao', onclick: () => registrarDeslocamento(tipo).catch(() => {}) },
+    el('span', { class: 'bolha', style: `background:${fundo}` }, icone(ic, { cor, tam: 20 })), rotulo);
+
+  return el('div', { class: 'tela sem-nav' },
+    cabecalho('Fora de casa'),
+    el('div', { class: 'conteudo' },
+      alertas,
+      el('section', { class: 'card-sos' },
+        botaoSos(),
+        el('span', { class: 'sora', style: 'font-size:15px;font-weight:600;margin-top:6px' }, 'Segure 3 s para pedir ajuda'),
+        el('span', { style: 'font-size:12px;color:var(--suave-claro);text-align:center;max-width:280px;line-height:1.45' },
+          `Envia sua localização atual uma única vez para os moradores. Ela é apagada ${DIAS_LIMPEZA_SOS} dias depois de resolvido. Não substitui o 190.`),
+        el('a', { href: 'tel:190', style: 'min-height:40px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--destaque-claro);text-decoration:none' },
+          icone('telefone', { cor: '#F2A27E', tam: 16 }), 'Ligar 190')),
+      el('label', { class: 'campo' },
+        el('span', {}, 'Para onde você vai? ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(opcional)')),
+        destino),
+      el('div', { class: 'acoes-3' },
+        acao('saiu', 'Saí', 'saida', '#9A5B12', '#FBEFD6'),
+        acao('a_caminho', 'A caminho', 'relogio', '#C2532B', '#F8E2D8'),
+        acao('chegou_destino', 'Cheguei bem no destino', 'chegada', '#2F7D52', '#DDF0E4')),
+      compartilho ? null : el('div', { class: 'card tracejado' },
+        el('span', { class: 'texto-suave' }, 'Suas saídas e chegadas estão visíveis só para você.'),
+        el('button', { type: 'button', class: 'link', style: 'text-align:left', onclick: async () => {
+          ok(await sb.rpc('definir_compartilhamento', { p_casa: S.casaId, p_ligado: true }));
+          vinculoAtual().compartilha_deslocamentos = true;
+          toast('Agora a casa vê suas saídas e chegadas.');
+          render();
+        } }, 'Compartilhar com a casa')),
+      el('section', { style: 'display:flex;flex-direction:column;gap:10px' },
+        el('div', { class: 'secao-titulo' }, el('h2', {}, 'Registros'), el('span', { class: 'mini' }, 'Hoje')),
+        eventos.length
+          ? eventos.map((ev) => el('div', { class: 'registro' },
+            el('span', { class: 'ponto', style: `background:${ev.cor}`, 'aria-hidden': 'true' }),
+            el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(ev.quem)), el('span', { class: 'texto-suave' }, ev.texto)),
+            el('span', { class: 'hora' }, hora(ev.quando))))
+          : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhum registro hoje.'))));
+}
+
+// ---------------------------------------------------------------------
+// Tela: Quarto
+// ---------------------------------------------------------------------
+const REGRAS_DO_QUADRO = [
+  { tipo: 'confirmar', texto: 'Estou de banho tomado' },
+  { tipo: 'confirmar', texto: 'Minhas roupas estão limpas' },
+  { tipo: 'confirmar', texto: 'Meus sapatos estão do lado de fora' },
+  { tipo: 'confirmar', texto: 'Os objetos que trouxe de fora foram esterilizados' },
+  { tipo: 'confirmar', texto: 'Estou sem sintomas de qualquer origem' },
+  { tipo: 'obrigatorio', texto: 'Notebook, fones, celulares e chaves devem ser esterilizados antes de entrar.' },
+  { tipo: 'aviso', texto: 'Roupa de cama, mesa e banho vai no cesto do lado de fora.' },
+];
+
+async function criarQuartoPadrao() {
+  const comodo = ok(await sb.from('comodos').insert({ casa_id: S.casaId, nome: 'Quarto da Evelyn' }).select('id').single());
+  ok(await sb.from('regras_comodo').insert(REGRAS_DO_QUADRO.map((r, i) => ({ ...r, ordem: i, comodo_id: comodo.id }))));
+  toast('Quarto criado com as regras do quadro.');
+  render();
+}
+
+async function telaQuarto() {
+  const comodos = ok(await sb.from('comodos').select('*').eq('casa_id', S.casaId).order('criado_em'));
+  const admin = ehAdmin();
+
+  if (!comodos.length) {
+    return el('div', { class: 'tela sem-nav' },
+      cabecalho('Quarto'),
+      el('div', { class: 'conteudo' },
+        el('div', { class: 'card' },
+          el('h2', { style: 'font-size:17px' }, 'Nenhum cômodo cadastrado nesta casa'),
+          admin
+            ? [el('p', { class: 'texto-suave', style: 'margin:0' }, 'Crie o Quarto da Evelyn já com as regras do quadro da porta. Depois dá para editar tudo.'),
+              el('button', { type: 'button', class: 'botao', onclick: () => criarQuartoPadrao().catch(() => {}) }, 'Criar Quarto da Evelyn')]
+            : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Um admin da casa precisa criar o quarto.'))));
+  }
+
+  const q = comodos[0];
+  const [regras, chamadas] = await Promise.all([
+    sb.from('regras_comodo').select('*').eq('comodo_id', q.id).order('tipo').order('ordem').then(ok),
+    sb.from('chamadas_ajuda').select('id, user_id, criado_em').eq('comodo_id', q.id).is('atendida_em', null).order('criado_em', { ascending: false }).then(ok),
+  ]);
+  const doTipo = (t) => regras.filter((r) => r.tipo === t);
+  const confirmar = doTipo('confirmar');
+  const todas = confirmar.length > 0 && confirmar.every((r) => S.checks[r.id]);
+
+  const statusTexto = q.nao_incomodar
+    ? `Ativado${q.status_atualizado_por ? ` por ${nome(q.status_atualizado_por)}` : ''}${q.status_atualizado_em ? ` às ${hora(q.status_atualizado_em)}` : ''}. Todos na casa veem.`
+    : 'Desligado. Pode bater na porta.';
+
+  const interruptor = el('button', {
+    type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(q.nao_incomodar), 'aria-label': 'Não incomodar',
+    disabled: !admin,
+    onclick: async () => { ok(await sb.from('comodos').update({ nao_incomodar: !q.nao_incomodar }).eq('id', q.id)); render(); },
+  });
+
+  async function salvarTexto(r, texto) {
+    if (!texto.trim() || texto === r.texto) return;
+    ok(await sb.from('regras_comodo').update({ texto: texto.trim() }).eq('id', r.id));
+    r.texto = texto.trim();
+    toast('Regra salva.');
+  }
+  const linhaEdicao = (r) => el('div', { class: 'linha-edicao' },
+    el('input', { class: 'input', value: r.texto, maxlength: '200', 'aria-label': 'Texto da regra', onchange: (e) => salvarTexto(r, e.target.value).catch(() => {}) }),
+    el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Apagar regra', style: 'background:var(--fundo)', onclick: async () => {
+      ok(await sb.from('regras_comodo').delete().eq('id', r.id)); render();
+    } }, icone('lixeira', { tam: 18, cor: '#B81F33' })));
+  const adicionar = (tipo) => el('button', { type: 'button', class: 'link', style: 'text-align:left;display:flex;align-items:center;gap:6px', onclick: async () => {
+    const ordem = Math.max(-1, ...doTipo(tipo).map((r) => r.ordem)) + 1;
+    ok(await sb.from('regras_comodo').insert({ comodo_id: q.id, tipo, ordem, texto: 'Nova regra' }));
+    render();
+  } }, icone('mais', { tam: 16 }), 'Adicionar item');
+
+  const blocoTexto = (tipo, titulo, cor) => {
+    const itens = doTipo(tipo);
+    if (!itens.length && !S.editando) return null;
+    return [
+      el('span', { class: 'rotulo-caps', style: `color:${cor}` }, titulo),
+      S.editando ? itens.map(linhaEdicao) : itens.map((r) => el('span', { style: 'font-size:14px;line-height:1.45' }, r.texto)),
+      S.editando ? adicionar(tipo) : null,
+    ];
+  };
+
+  return el('div', { class: 'tela sem-nav' },
+    el('div', { class: 'hero-quarto' },
+      el('button', { type: 'button', class: 'botao-icone claro voltar', 'aria-label': 'Voltar', onclick: () => { S.editando = false; ir('#/inicio'); } }, icone('voltar', { tam: 20 })),
+      icone('cama', { cor: '#8A7F74', tam: 56, traco: 1.4 })),
+    el('div', { class: 'conteudo', style: 'padding-top:20px' },
+      el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px' },
+        el('div', {}, el('h1', { style: 'font-size:24px' }, q.nome), el('span', { class: 'mini' }, 'Bem-estar')),
+        el('span', { class: 'etiqueta', style: `flex-shrink:0;padding:6px 12px;border-radius:10px;background:${q.nao_incomodar ? 'var(--roxo-fundo)' : 'var(--verde-fundo)'};color:${q.nao_incomodar ? 'var(--roxo)' : 'var(--verde)'}` },
+          q.nao_incomodar ? 'Não incomodar' : 'Liberado')),
+
+      el('section', { class: 'card' },
+        el('div', { class: 'linha-toggle' },
+          el('span', { style: 'width:44px;height:44px;flex-shrink:0;border-radius:14px;background:var(--roxo-fundo);display:flex;align-items:center;justify-content:center' }, icone('lua', { cor: '#5B3E96' })),
+          el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
+            el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Não incomodar'),
+            el('span', { class: 'mini', style: 'line-height:1.4' }, statusTexto)),
+          interruptor),
+        admin ? null : el('span', { class: 'mini' }, 'Só admins da casa mudam isto.')),
+
+      chamadas.map((c) => el('section', { class: 'alerta-sos', role: 'alert' },
+        el('span', { class: 'topo' }, `CHAMADA DE AJUDA · ${hora(c.criado_em)}`),
+        el('span', { class: 'sora', style: 'font-size:16px;font-weight:700' }, `${nome(c.user_id)} chamou ajuda no quarto`),
+        el('button', { type: 'button', class: 'botao vermelho', onclick: async () => { ok(await sb.rpc('atender_chamada', { p_chamada: c.id })); toast('Marcada como atendida.'); render(); } }, 'Fui atender'))),
+
+      el('button', { type: 'button', class: 'botao escuro', style: 'min-height:64px;justify-content:flex-start;padding:0 18px', onclick: async () => {
+        ok(await sb.from('chamadas_ajuda').insert({ comodo_id: q.id }));
+        toast('Aviso enviado para os moradores.');
+        render();
+      } }, icone('sino', { cor: '#F2A27E', tam: 24 }),
+        el('span', { style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px' },
+          el('span', {}, 'Chamar ajuda no quarto'),
+          el('span', { style: 'font-size:12px;font-weight:400;color:var(--suave-claro)' }, 'Notifica todos na casa'))),
+
+      el('section', { class: 'card' },
+        el('div', { class: 'secao-titulo' },
+          el('h2', {}, 'Antes de entrar'),
+          admin ? el('button', { type: 'button', class: 'link', onclick: () => { S.editando = !S.editando; render(); } }, S.editando ? 'Concluir' : 'Editar regras') : null),
+        S.editando
+          ? [confirmar.map(linhaEdicao), adicionar('confirmar')]
+          : [
+            el('span', { class: 'texto-suave', style: 'margin-top:-4px' }, 'Certifique-se:'),
+            confirmar.map((r) => el('button', { type: 'button', class: 'item-check', 'aria-pressed': String(Boolean(S.checks[r.id])), onclick: () => { S.checks[r.id] = !S.checks[r.id]; render(); } },
+              el('span', { class: 'caixa', 'aria-hidden': 'true' }, S.checks[r.id] ? '✓' : ''), r.texto)),
+            el('div', { class: `resultado${todas ? ' ok' : ''}` },
+              el('span', { class: 'sora', style: `font-size:15px;font-weight:700;color:${todas ? 'var(--verde)' : 'var(--suave)'}` }, todas ? 'Seja bem-vindo!' : 'Falta confirmar'),
+              el('span', { class: 'texto-suave' }, todas ? 'Use o álcool gel e pode entrar.' : 'Marque todos os itens para entrar.')),
+          ]),
+
+      (doTipo('obrigatorio').length || doTipo('aviso').length || S.editando)
+        ? el('section', { class: 'card ambar' },
+          blocoTexto('obrigatorio', 'OBRIGATÓRIO', 'var(--ambar)'),
+          blocoTexto('aviso', 'AVISOS', 'var(--ambar)'))
+        : null,
+
+      el('section', { class: 'card tracejado' },
+        el('span', { class: 'rotulo-caps', style: 'color:var(--suave)' }, 'EM BREVE · ESP32'),
+        el('span', { class: 'texto-suave' }, 'Ruído, luz e temperatura do quarto, luz de status na porta e o projeto de isolamento acústico.'))));
+}
+
+// ---------------------------------------------------------------------
+// Tela: Perfil
+// ---------------------------------------------------------------------
+async function telaPerfil() {
+  await carregarMoradores();
+  const v = vinculoAtual();
+  const admin = ehAdmin();
+
+  const nomeIn = el('input', { class: 'input', value: S.perfil?.nome || '', maxlength: '40' });
+  const emailIn = el('input', { class: 'input', type: 'email', placeholder: 'email@da.pessoa', required: true });
+  const papelIn = el('select', { class: 'input', 'aria-label': 'Papel' },
+    el('option', { value: 'membro' }, 'Membro (acesso parcial)'),
+    el('option', { value: 'admin' }, 'Admin (acesso total)'));
+  const novaCasa = el('input', { class: 'input', placeholder: 'Nome da casa', required: true });
+  const novaCidade = el('input', { class: 'input', placeholder: 'Cidade' });
+
+  const interruptor = el('button', {
+    type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(Boolean(v?.compartilha_deslocamentos)),
+    'aria-label': 'Compartilhar minhas saídas e chegadas',
+    onclick: async () => {
+      const novo = !v.compartilha_deslocamentos;
+      ok(await sb.rpc('definir_compartilhamento', { p_casa: S.casaId, p_ligado: novo }));
+      v.compartilha_deslocamentos = novo;
+      render();
+    },
+  });
+
+  return el('div', { class: 'tela' },
+    el('header', { class: 'cabecalho' }, el('span'), el('h1', {}, 'Perfil'), el('span')),
+    el('div', { class: 'conteudo' },
+      el('form', { class: 'card', onsubmit: async (e) => {
+        e.preventDefault();
+        ok(await sb.from('perfis').update({ nome: nomeIn.value.trim() }).eq('id', uid()));
+        S.perfil.nome = nomeIn.value.trim();
+        await carregarMoradores();
+        toast('Nome salvo.');
+      } },
+        el('label', { class: 'campo' }, el('span', {}, 'Seu nome'), nomeIn),
+        el('span', { class: 'mini' }, S.sessao.user.email),
+        el('button', { class: 'botao contorno', type: 'submit' }, 'Salvar nome')),
+
+      el('section', { class: 'card' },
+        el('div', { class: 'linha-toggle' },
+          el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
+            el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Compartilhar minhas saídas e chegadas'),
+            el('span', { class: 'mini' }, `Nesta casa (${v?.casas?.nome || ''}). O SOS aparece sempre para todos.`)),
+          interruptor)),
+
+      el('section', { class: 'card' },
+        el('h2', { style: 'font-size:17px' }, 'Moradores'),
+        el('div', { class: 'lista' },
+          S.moradores.map((m) => el('div', { class: 'linha-lista' },
+            el('span', {}, m.perfis?.nome || 'Morador'),
+            el('span', { class: 'mini' }, m.papel === 'admin' ? 'Admin' : 'Membro')))),
+        admin ? el('form', { style: 'display:flex;flex-direction:column;gap:10px;margin-top:6px', onsubmit: async (e) => {
+          e.preventDefault();
+          ok(await sb.rpc('adicionar_morador', { p_casa: S.casaId, p_email: emailIn.value.trim(), p_papel: papelIn.value }));
+          emailIn.value = '';
+          toast('Morador adicionado.');
+          render();
+        } },
+          el('span', { class: 'mini' }, 'A pessoa precisa ter entrado no app uma vez.'),
+          el('label', {}, el('span', { class: 'oculto' }, 'E-mail'), emailIn),
+          el('label', {}, el('span', { class: 'oculto' }, 'Papel'), papelIn),
+          el('button', { class: 'botao', type: 'submit' }, 'Adicionar morador')) : null),
+
+      el('section', { class: 'card' },
+        el('h2', { style: 'font-size:17px' }, 'Casas'),
+        el('div', { class: 'lista' },
+          S.vinculos.map((c) => el('div', { class: 'linha-lista' },
+            el('span', {}, c.casas?.nome || 'Casa', el('span', { class: 'mini' }, ` · ${c.papel === 'admin' ? 'Admin' : 'Membro'}`)),
+            c.casa_id === S.casaId ? el('span', { class: 'mini' }, 'Atual')
+              : el('button', { type: 'button', class: 'link', onclick: () => trocarCasa(c.casa_id) }, 'Usar esta')))),
+        el('form', { style: 'display:flex;flex-direction:column;gap:10px;margin-top:6px', onsubmit: async (e) => {
+          e.preventDefault();
+          const id = ok(await sb.rpc('criar_casa', { p_nome: novaCasa.value.trim(), p_cidade: novaCidade.value.trim() || null }));
+          await carregarContexto();
+          await trocarCasa(id);
+          toast('Casa criada.');
+        } },
+          el('label', {}, el('span', { class: 'oculto' }, 'Nome da casa'), novaCasa),
+          el('label', {}, el('span', { class: 'oculto' }, 'Cidade'), novaCidade),
+          el('button', { class: 'botao contorno', type: 'submit' }, 'Criar outra casa'))),
+
+      el('button', { type: 'button', class: 'botao contorno', onclick: () => sb.auth.signOut() }, 'Sair')),
+    nav('#/perfil'));
+}
+
+// ---------------------------------------------------------------------
+// Início do app
+// ---------------------------------------------------------------------
+window.addEventListener('hashchange', () => render());
+
+async function iniciar() {
+  raiz.replaceChildren(el('div', { class: 'carregando' }, 'Carregando…'));
+  if (!configurado) { render(); return; }
+  const { data } = await sb.auth.getSession();
+  S.sessao = data.session;
+  try { await carregarContexto(); } catch (e) { console.error(e); }
+  render();
+  sb.auth.onAuthStateChange(async (evento, sessao) => {
+    if (evento === 'SIGNED_IN' || evento === 'SIGNED_OUT') {
+      const mudou = (sessao?.user?.id || null) !== (S.sessao?.user?.id || null);
+      S.sessao = sessao;
+      if (mudou) {
+        try { await carregarContexto(); } catch (e) { console.error(e); }
+        if (evento === 'SIGNED_IN') location.hash = '#/inicio';
+        render();
+      }
+    } else if (evento === 'TOKEN_REFRESHED') {
+      S.sessao = sessao;
+    }
+  });
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+iniciar();
