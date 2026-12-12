@@ -1,7 +1,7 @@
 // Service worker simples: guarda os arquivos do app para abrir rápido.
 // Sempre tenta a rede primeiro (para pegar atualizações) e usa o cache
 // só se estiver sem internet. Dados do Supabase nunca são guardados aqui.
-const CACHE = 'home-analysis-v6';
+const CACHE = 'home-analysis-v7';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'img/sos.webp'];
 
@@ -18,8 +18,10 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // no-cache: sempre confere com o servidor se há versão nova
+  // (o GitHub Pages pede para o celular guardar os arquivos por 10 min).
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((resp) => {
         const copia = resp.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copia));
