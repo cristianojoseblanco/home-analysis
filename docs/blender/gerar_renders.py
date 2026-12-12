@@ -54,6 +54,8 @@ PARAMS = {
         "aloe": "#7FAF8A",
         "azul": "#4D7FB8",
         "cinza": "#8A8590",
+        "cobre": "#B87333",
+        "laser": "#FF3B30",
     },
     # fonte do texto "SOS" (se não existir, usa a fonte padrão do Blender)
     "fonte_sos": "",
@@ -683,6 +685,159 @@ def cena_estacao():
     renderizar("estacao")
 
 
+def cena_porta_sensor():
+    base_redonda()
+    caixa((0.12, 0.14, 1.55), (-0.5, 0, B + 0.775), mat("creme_escuro"), 0.02)
+    caixa((0.12, 0.14, 1.55), (0.5, 0, B + 0.775), mat("creme_escuro"), 0.02)
+    caixa((1.12, 0.14, 0.12), (0, 0, B + 1.55), mat("creme_escuro"), 0.02)
+    caixa((0.86, 0.07, 1.46), (0, -0.01, B + 0.74), mat("terracota", 0.55), 0.02)
+    esfera(0.045, (0.32, -0.07, B + 0.74), mat("pessego", 0.3))
+    # sensor magnético: uma parte no batente, outra na porta
+    caixa((0.06, 0.05, 0.22), (0.39, -0.08, B + 1.3), mat("branco", 0.4), 0.01)
+    caixa((0.05, 0.05, 0.22), (0.47, -0.09, B + 1.3), mat("branco", 0.4), 0.01)
+    # caixinha do ESP32 e o fio
+    caixa((0.22, 0.08, 0.3), (0.72, -0.05, B + 1.2), mat("verde_escuro", 0.4), 0.02)
+    caixa((0.18, 0.02, 0.02), (0.6, -0.08, B + 1.3), mat("escuro"), 0.0)
+    esfera(0.02, (0.72, -0.1, B + 1.3), mat("verde_claro", 0.3, 2.0))
+    renderizar("porta_sensor")
+
+
+def cena_rega():
+    base_redonda()
+    regador = mat("azul", 0.4)
+    cilindro(0.32, 0.5, (-0.35, 0.1, B + 0.25), regador, bevel=0.05)
+    cilindro(0.05, 0.75, (0.12, 0.1, B + 0.55), regador, rot=(0, math.radians(55), 0))
+    cone(0.12, 0.05, 0.12, (0.43, 0.1, B + 0.77), regador, rot=(0, math.radians(55), 0))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.22, minor_radius=0.04, location=(-0.55, 0.1, B + 0.55), rotation=(math.radians(90), 0, 0))
+    acabamento(bpy.context.object, regador)
+    agua = mat("agua", 0.1)
+    for (x, z) in [(0.55, 0.62), (0.6, 0.48), (0.52, 0.38)]:
+        esfera(0.035, (x, 0.1, B + z), agua, (1, 1, 1.4))
+    cilindro(0.22, 0.3, (0.6, -0.35, B + 0.15), mat("terracota", 0.6))
+    esfera(0.2, (0.6, -0.35, B + 0.4), mat("verde"), (1, 1, 0.9))
+    renderizar("rega")
+
+
+def cena_horta():
+    base_redonda()
+    caixa((1.5, 0.7, 0.35), (0, 0, B + 0.175), mat("madeira"), 0.03)
+    caixa((1.42, 0.62, 0.04), (0, 0, B + 0.34), mat("terra", 0.9), 0.0)
+    verdes = ["verde", "verde_claro", "aloe", "verde_escuro", "verde"]
+    for i, c in enumerate(verdes):
+        x = -0.55 + i * 0.28
+        if i == 2:
+            for j in range(6):
+                a = math.radians(j * 60)
+                folha((x + 0.08 * math.cos(a), 0.08 * math.sin(a), B + 0.5), 0.14, 0.04, a, math.radians(-50), mat(c, 0.5))
+        else:
+            esfera(0.13, (x, -0.05, B + 0.47), mat(c, 0.55), (1, 1, 1.1))
+            esfera(0.09, (x + 0.06, 0.1, B + 0.52), mat(c, 0.55))
+        caixa((0.1, 0.01, 0.06), (x, -0.33, B + 0.42), mat("branco", 0.5), 0.0)
+        cilindro(0.008, 0.12, (x, -0.33, B + 0.36), mat("madeira_escura"), vertices=6, bevel=0.0)
+    renderizar("horta")
+
+
+def cena_agua():
+    base_redonda()
+    vidro = mat("agua", 0.05)
+    vidro.node_tree.nodes["Principled BSDF"].inputs["Transmission Weight"].default_value = 0.7
+    cilindro(0.3, 0.7, (-0.15, 0.1, B + 0.35), vidro, bevel=0.03)
+    cilindro(0.31, 0.04, (-0.15, 0.1, B + 0.72), mat("branco", 0.3), bevel=0.01)
+    # caneta TDS
+    caixa((0.12, 0.08, 0.75), (0.0, 0.05, B + 0.75), mat("branco", 0.4), 0.03, rot=(0, math.radians(-15), 0))
+    caixa((0.08, 0.01, 0.14), (0.04, 0.005, B + 0.9), mat("verde_claro", 0.3, 0.8), 0.0, rot=(0, math.radians(-15), 0))
+    cilindro(0.025, 0.25, (-0.08, 0.05, B + 0.3), mat("metal", 0.3), rot=(0, math.radians(-15), 0))
+    esfera(0.12, (0.6, -0.4, B + 0.1), vidro, (1, 1, 0.8))
+    renderizar("agua")
+
+
+def cena_corredor():
+    base_redonda()
+    caixa((1.6, 0.12, 1.3), (0, 0.6, B + 0.65), mat("creme", 0.6), 0.02)
+    caixa((1.5, 0.04, 0.04), (0, 0.52, B + 0.12), mat("pessego", 0.3, 4.0), 0.01)
+    caixa((0.18, 0.1, 0.14), (0.55, 0.5, B + 1.05), mat("branco", 0.4), 0.02)
+    esfera(0.07, (0.55, 0.44, B + 1.05), mat("branco", 0.2), (1, 0.7, 1))
+    caixa((1.4, 0.9, 0.02), (0, -0.05, B + 0.01), mat("madeira", 0.6), 0.0)
+    # pegadas de quem passou
+    for i, (x, y) in enumerate([(-0.5, -0.3), (-0.2, -0.1), (0.1, -0.3), (0.4, -0.1)]):
+        esfera(0.07, (x, y, B + 0.025), mat("terracota", 0.6), (1.3, 0.8, 0.15))
+    renderizar("corredor")
+
+
+def cena_despertador_sol():
+    base_redonda()
+    cilindro(0.06, 0.5, (0, 0.2, B + 0.25), mat("madeira_escura"))
+    caixa((0.5, 0.35, 0.08), (0, 0.2, B + 0.04), mat("madeira"), 0.03)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.48, minor_radius=0.05, location=(0, 0.2, B + 0.98), rotation=(math.radians(90), 0, 0))
+    acabamento(bpy.context.object, mat("branco", 0.4))
+    cilindro(0.46, 0.04, (0, 0.2, B + 0.98), mat("pessego", 0.4, 3.0), rot=(math.radians(90), 0, 0), bevel=0.0)
+    cilindro(0.28, 0.05, (0, 0.17, B + 0.98), mat("dourado", 0.3, 3.0), rot=(math.radians(90), 0, 0), bevel=0.0)
+    cilindro(0.2, 0.15, (0.65, -0.45, B + 0.2), mat("terracota", 0.4), rot=(math.radians(90), 0, 0))
+    cilindro(0.16, 0.02, (0.65, -0.53, B + 0.2), mat("branco", 0.4), rot=(math.radians(90), 0, 0), bevel=0.0)
+    renderizar("despertador_sol")
+
+
+def cena_mofo():
+    base_redonda()
+    caixa((1.5, 0.12, 1.4), (0, 0.6, B + 0.7), mat("azulejo", 0.35), 0.02)
+    for (x, z, r) in [(-0.5, 0.35, 0.07), (-0.38, 0.28, 0.05), (-0.58, 0.2, 0.04), (0.45, 1.1, 0.05)]:
+        cilindro(r, 0.01, (x, 0.535, B + z), mat("verde_escuro", 0.9), rot=(math.radians(90), 0, 0), bevel=0.0)
+    cilindro(0.3, 0.1, (0.2, 0.52, B + 0.95), mat("branco", 0.4), rot=(math.radians(90), 0, 0))
+    for i in range(4):
+        caixa((0.24, 0.02, 0.08), (0.2, 0.46, B + 0.95), mat("cinza", 0.4), 0.01, rot=(0, math.radians(i * 45), 0))
+    esfera(0.04, (0.2, 0.45, B + 0.95), mat("escuro"))
+    caixa((0.2, 0.08, 0.2), (-0.35, 0.52, B + 0.95), mat("branco", 0.4), 0.02)
+    caixa((0.12, 0.01, 0.06), (-0.35, 0.475, B + 0.98), mat("agua", 0.3, 0.8), 0.0)
+    for (x, z) in [(-0.1, 0.55), (0.0, 0.45), (-0.05, 0.3)]:
+        esfera(0.03, (x, 0.5, B + z), mat("agua", 0.1), (1, 1, 1.3))
+    renderizar("mofo")
+
+
+def cena_sdr():
+    base_redonda()
+    m = mat("metal", 0.3)
+    caixa((0.1, 0.1, 0.6), (-0.2, 0.1, B + 0.3), mat("escuro"), 0.02)
+    cilindro(0.025, 0.9, (-0.45, 0.1, B + 0.85), m, rot=(0, math.radians(-50), 0))
+    cilindro(0.025, 0.9, (0.05, 0.1, B + 0.85), m, rot=(0, math.radians(50), 0))
+    caixa((0.45, 0.14, 0.07), (0.6, -0.45, B + 0.05), mat("escuro", 0.4), 0.02)
+    caixa((0.12, 0.1, 0.05), (0.85, -0.45, B + 0.05), m, 0.01)
+    # aviãozinho
+    av = mat("branco", 0.4)
+    cilindro(0.06, 0.55, (0.35, 0.3, B + 1.45), av, rot=(0, math.radians(90), math.radians(-30)))
+    caixa((0.12, 0.6, 0.02), (0.35, 0.3, B + 1.45), av, 0.01, rot=(0, 0, math.radians(-30)))
+    caixa((0.08, 0.22, 0.02), (0.13, 0.42, B + 1.47), av, 0.01, rot=(0, 0, math.radians(-30)))
+    caixa((0.07, 0.02, 0.14), (0.12, 0.42, B + 1.53), mat("terracota"), 0.01, rot=(0, 0, math.radians(-30)))
+    renderizar("sdr")
+
+
+def cena_quantica():
+    base_redonda()
+    caixa((0.4, 0.18, 0.16), (-0.85, 0, B + 0.35), mat("escuro", 0.4), 0.03)
+    cilindro(0.015, 0.75, (-0.28, 0, B + 0.35), mat("laser", 0.3, 6.0), rot=(0, math.radians(90), 0), bevel=0.0)
+    caixa((0.04, 0.4, 0.5), (0.1, 0, B + 0.35), mat("cinza", 0.5), 0.01)
+    caixa((0.05, 0.7, 0.6), (0.85, 0, B + 0.4), mat("branco", 0.6), 0.02)
+    for i in range(-4, 5):
+        brilho = 4.0 * math.exp(-(i ** 2) / 8)
+        caixa((0.01, 0.035, 0.4), (0.88, i * 0.07, B + 0.4), mat("laser", 0.3, round(brilho, 1)), 0.0)
+    for x in (-0.85, 0.1, 0.85):
+        cilindro(0.04, 0.12, (x, 0, B + 0.06), mat("metal", 0.3))
+    renderizar("quantica")
+
+
+def cena_levitacao():
+    base_redonda()
+    caixa((0.9, 0.5, 0.08), (0, 0, B + 0.04), mat("madeira"), 0.02)
+    caixa((0.1, 0.1, 1.1), (-0.35, 0, B + 0.6), mat("madeira_escura"), 0.02)
+    caixa((0.5, 0.1, 0.1), (-0.12, 0, B + 1.1), mat("madeira_escura"), 0.02)
+    cilindro(0.15, 0.3, (0.1, 0, B + 0.92), mat("cobre", 0.35))
+    for i in range(5):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.155, minor_radius=0.012, location=(0.1, 0, B + 0.8 + i * 0.06))
+        acabamento(bpy.context.object, mat("cobre", 0.3))
+    esfera(0.11, (0.1, 0, B + 0.55), mat("metal", 0.2))
+    caixa((0.2, 0.14, 0.06), (0.2, -0.15, B + 0.11), mat("verde_escuro", 0.4), 0.01)
+    renderizar("levitacao")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -703,6 +858,16 @@ CENAS = {
     "energia": cena_energia,
     "wifi": cena_wifi,
     "estacao": cena_estacao,
+    "porta_sensor": cena_porta_sensor,
+    "rega": cena_rega,
+    "horta": cena_horta,
+    "agua": cena_agua,
+    "corredor": cena_corredor,
+    "despertador_sol": cena_despertador_sol,
+    "mofo": cena_mofo,
+    "sdr": cena_sdr,
+    "quantica": cena_quantica,
+    "levitacao": cena_levitacao,
     **ICONES,
 }
 

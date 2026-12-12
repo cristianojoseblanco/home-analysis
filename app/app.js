@@ -101,6 +101,7 @@ const S = {
   nomes: {},         // user_id -> nome
   destino: '',
   filtro: 'Todos',
+  filtroEstado: 'todos',
   checks: {},
   novaEnc: null,
   digitando: false,
@@ -371,16 +372,28 @@ async function telaInicio() {
     { nome: 'Máquina de lavar', tipo: 'Casa', img: 'maquina', status: 'Em breve · ESP32' },
     { nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32' },
     { nome: 'Armário de remédios', tipo: 'Bem-estar', img: 'remedios', status: 'Em breve · ESP32' },
-    { nome: 'Porta e caixa de correio', tipo: 'Segurança', img: 'correio', status: 'Em breve · ESP32' },
+    { nome: 'Sensor de porta', tipo: 'Segurança', img: 'porta_sensor', status: 'Em breve · ESP32' },
     { nome: 'Achar chaves e carteira', tipo: 'Casa', img: 'chaves', status: 'Em breve · Bluetooth' },
     { nome: 'Controle da TV', tipo: 'Casa', img: 'tv', status: 'Em breve · infravermelho' },
     { nome: 'Energia da casa', tipo: 'Casa', img: 'energia', status: 'Em breve · ESP32' },
     { nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32' },
     { nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', status: 'Em breve · ESP32' },
     { nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32' },
-  ];
-  const filtros = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
-  const visiveis = projetos.filter((p) => S.filtro === 'Todos' || p.tipo === S.filtro);
+    { nome: 'Rega automática', tipo: 'Plantas', img: 'rega', status: 'Em breve · ESP32' },
+    { nome: 'Horta medicinal', tipo: 'Plantas', img: 'horta', status: 'Em breve' },
+    { nome: 'Qualidade da água', tipo: 'Casa', img: 'agua', status: 'Em breve · ESP32' },
+    { nome: 'Luz do corredor', tipo: 'Casa', img: 'corredor', status: 'Em breve · ESP32' },
+    { nome: 'Despertador nascer do sol', tipo: 'Bem-estar', img: 'despertador_sol', status: 'Em breve · ESP32' },
+    { nome: 'Mofo e umidade', tipo: 'Casa', img: 'mofo', status: 'Em breve · ESP32' },
+    { nome: 'Rádio: aviões e satélites', tipo: 'Ciência', img: 'sdr', status: 'Em breve · SDR' },
+    { nome: 'Óptica quântica', tipo: 'Ciência', img: 'quantica', status: 'Em breve · laser' },
+    { nome: 'Levitação magnética', tipo: 'Ciência', img: 'levitacao', status: 'Em breve · ESP32' },
+  ].map((p) => ({ ...p, estado: p.estado || (p.rota ? 'ativo' : 'em_breve') }));
+  const tipos = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
+  const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['em_breve', 'Em breve'], ['parado', 'Parados']];
+  const visiveis = projetos.filter((p) => (S.filtro === 'Todos' || p.tipo === S.filtro)
+    && (S.filtroEstado === 'todos' || p.estado === S.filtroEstado));
+  const contagem = (e) => projetos.filter((p) => p.estado === e).length;
 
   return el('div', { class: 'tela' },
     el('section', { class: 'topo-escuro' },
@@ -388,14 +401,22 @@ async function telaInicio() {
         el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, el('span', { class: 'rotulo-claro' }, 'Casa'), seletor),
         el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/fora') }, icone('sino', { tam: 20 })))),
     status,
-    el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar projetos' },
-      filtros.map((f) => el('button', { type: 'button', class: `chip${S.filtro === f ? ' ativo' : ''}`, 'aria-pressed': String(S.filtro === f), onclick: () => { S.filtro = f; render(); } }, f))),
+    el('div', { class: 'filtros' },
+      el('label', { class: 'filtro' },
+        el('span', { class: 'oculto' }, 'Tipo de projeto'),
+        el('select', { onchange: (e) => { S.filtro = e.target.value; render(); } },
+          tipos.map((f) => el('option', { value: f, selected: S.filtro === f }, f === 'Todos' ? 'Todos os tipos' : f)))),
+      el('label', { class: 'filtro' },
+        el('span', { class: 'oculto' }, 'Status do projeto'),
+        el('select', { onchange: (e) => { S.filtroEstado = e.target.value; render(); } },
+          estados.map(([v, r]) => el('option', { value: v, selected: S.filtroEstado === v }, v === 'todos' ? 'Todos os status' : r))))),
     el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' },
       el('h2', {}, 'Projetos'),
-      el('span', { class: 'mini' }, `${projetos.filter((p) => p.rota).length} ativos · ${projetos.filter((p) => !p.rota).length} em breve`)),
+      el('span', { class: 'mini' }, [`${contagem('ativo')} ativos`, `${contagem('em_breve')} em breve`, contagem('parado') ? `${contagem('parado')} parados` : null].filter(Boolean).join(' · '))),
     el('div', { class: 'grade-projetos' },
+      visiveis.length ? null : el('p', { class: 'texto-suave', style: 'grid-column:1/-1;margin:0' }, 'Nenhum projeto com esses filtros.'),
       visiveis.map((p) => {
-        const ativo = Boolean(p.rota);
+        const ativo = p.estado === 'ativo';
         const filhos = [
           el('div', { class: 'imagem' }, el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' })),
           el('span', { class: 'nome' }, p.nome),

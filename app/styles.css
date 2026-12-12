@@ -69,6 +69,10 @@ h1, h2, h3 { margin: 0; }
 .mini { font-size: 12px; color: var(--suave); }
 .rotulo-caps { font-size: 12px; font-weight: 700; letter-spacing: .5px; }
 
+.filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 20px 20px 0; }
+.filtro { position: relative; display: flex; }
+.filtro select { appearance: none; -webkit-appearance: none; width: 100%; min-height: 46px; border: none; border-radius: 14px; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C2532B' stroke-width='2.2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center; padding: 0 38px 0 16px; font-size: 15px; font-weight: 600; color: var(--texto); }
+.filtro select:focus { outline: 2px solid var(--destaque); outline-offset: 1px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 20px 20px 0; scrollbar-width: none; }
 .chip { flex-shrink: 0; min-height: 40px; padding: 0 16px; border-radius: 12px; border: none; background: var(--card); font-size: 14px; }
 .chip.ativo { background: var(--destaque); color: #fff; font-weight: 600; }
