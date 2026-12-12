@@ -408,8 +408,9 @@ const ROTULOS = {
   saiu: (d) => (d ? `Saí de casa · indo para: ${d}` : 'Saí de casa'),
   a_caminho: (d) => (d ? `Estou a caminho · ${d}` : 'Estou a caminho'),
   chegou_destino: (d) => (d ? `Cheguei bem no destino: ${d}` : 'Cheguei bem no destino'),
+  chegou_casa: () => 'Cheguei em casa',
 };
-const CORES = { saiu: '#D9A21B', a_caminho: '#C2532B', chegou_destino: '#2F7D52', sos: '#D7263D', sos_ok: '#3B7DD8' };
+const CORES = { saiu: '#D9A21B', a_caminho: '#C2532B', chegou_destino: '#2F7D52', chegou_casa: '#5B3E96', sos: '#D7263D', sos_ok: '#3B7DD8' };
 
 function posicaoAtual() {
   return new Promise((resolve) => {
@@ -468,8 +469,9 @@ function botaoSos() {
 }
 
 async function registrarDeslocamento(tipo) {
-  const destino = S.destino.trim() || null;
+  const destino = tipo === 'chegou_casa' ? null : (S.destino.trim() || null);
   ok(await sb.from('deslocamentos').insert({ casa_id: S.casaId, tipo, destino }));
+  if (tipo === 'chegou_casa') S.destino = '';
   toast('Registrado.');
   render();
 }
@@ -510,7 +512,7 @@ async function telaFora() {
   const destino = el('input', { class: 'input', type: 'text', maxlength: '80', placeholder: 'Ex.: trabalho, casa da mãe', value: S.destino, oninput: (e) => { S.destino = e.target.value; } });
 
   const acao = (tipo, rotulo, imagem) => el('button', { type: 'button', class: 'acao', onclick: () => registrarDeslocamento(tipo).catch(() => {}) },
-    img3d(imagem, 56), rotulo);
+    img3d(imagem, 46), rotulo);
 
   return el('div', { class: 'tela sem-nav' },
     cabecalho('Fora de casa'),
@@ -529,7 +531,8 @@ async function telaFora() {
       el('div', { class: 'acoes-3' },
         acao('saiu', 'Saí', 'icone_sai'),
         acao('a_caminho', 'A caminho', 'icone_caminho'),
-        acao('chegou_destino', 'Cheguei bem no destino', 'icone_cheguei')),
+        acao('chegou_destino', 'Cheguei no destino', 'icone_cheguei'),
+        acao('chegou_casa', 'Cheguei em casa', 'icone_casa')),
       compartilho ? null : el('div', { class: 'card tracejado' },
         el('span', { class: 'texto-suave' }, 'Suas saídas e chegadas estão visíveis só para você.'),
         el('button', { type: 'button', class: 'link', style: 'text-align:left', onclick: async () => {

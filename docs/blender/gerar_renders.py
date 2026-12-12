@@ -467,6 +467,16 @@ def icone_recebida():
     renderizar("icone_recebida")
 
 
+def icone_casa():
+    caixa((0.9, 0.75, 0.6), (0, 0, 0.3), mat("creme"), 0.03)
+    cone(0.78, 0, 0.5, (0, 0, 0.6 + 0.24), mat("terracota", 0.6), vertices=4, rot=(0, 0, math.radians(45)))
+    caixa((0.22, 0.05, 0.36), (0.18, -0.38, 0.18), mat("madeira_escura"), 0.015)
+    caixa((0.22, 0.05, 0.2), (-0.2, -0.38, 0.36), mat("janela", 0.3, 0.8), 0.01)
+    caixa((0.05, 0.2, 0.2), (0.46, 0.0, 0.36), mat("janela", 0.3, 0.8), 0.01)
+    esfera(0.18, (0.55, -0.45, 0.15), mat("verde"))
+    renderizar("icone_casa")
+
+
 ICONES = {
     "icone_sai": icone_sai,
     "icone_caminho": icone_caminho,
@@ -474,6 +484,7 @@ ICONES = {
     "icone_lua": icone_lua,
     "icone_sino": icone_sino,
     "icone_recebida": icone_recebida,
+    "icone_casa": icone_casa,
 }
 
 
@@ -494,7 +505,7 @@ if __name__ == "__main__":
     for nome in pedidas:
         limpar()
         if nome in ICONES:
-            preparar_cena(alvo_z=0.6, escala_camera=2.1, camera=(7, -7, 6.0))
+            preparar_cena(alvo_z=0.6, escala_camera=2.1, camera=(7, -7, 6.0), sombra=False)
             bpy.context.scene.render.resolution_x = bpy.context.scene.render.resolution_y = 320
         elif nome == "sos":
             preparar_cena(alvo_z=0.45, escala_camera=3.0, camera=(0, -5.5, 8), sombra=False)
