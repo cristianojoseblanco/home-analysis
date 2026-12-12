@@ -26,6 +26,8 @@ const ICONES = {
   onda: '<path d="M2 12h4l2-6 4 12 3-9 2 3h5"/>',
   lixeira: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
   mais: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  pacote: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/><path d="M7.5 5.5l9 5"/>',
+  copiar: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
 };
 
 function icone(nome, { cor = 'currentColor', tam = 22, traco = 2 } = {}) {
@@ -96,6 +98,8 @@ const S = {
   destino: '',
   filtro: 'Todos',
   checks: {},
+  novaEnc: null,
+  digitando: false,
   editando: false,
   canal: null,
 };
@@ -155,7 +159,7 @@ function assinarTempoReal() {
     clearTimeout(tempoRealTimer);
     tempoRealTimer = setTimeout(() => {
       const r = location.hash || '#/inicio';
-      if (['#/inicio', '#/fora', '#/quarto'].includes(r) && !S.editando) render();
+      if (['#/inicio', '#/fora', '#/quarto', '#/encomendas'].includes(r) && !S.editando && !S.digitando) render();
     }, 300);
   };
   const filtro = `casa_id=eq.${S.casaId}`;
@@ -163,6 +167,7 @@ function assinarTempoReal() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_sos', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'deslocamentos', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'comodos', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'encomendas', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
     .subscribe();
@@ -183,7 +188,7 @@ async function render() {
     else if (!S.vinculos.length) tela = telaSemCasa();
     else {
       const rota = location.hash || '#/inicio';
-      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/perfil': telaPerfil };
+      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/perfil': telaPerfil };
       tela = await (telas[rota] || telaInicio)();
     }
   } catch (e) {
@@ -310,12 +315,14 @@ function telaSemCasa() {
 // Tela: Início
 // ---------------------------------------------------------------------
 async function telaInicio() {
-  const [sosAbertos, chamadasAbertas, comodos] = await Promise.all([
+  const [sosAbertos, chamadasAbertas, comodos, encPendentes] = await Promise.all([
     sb.from('pedidos_sos').select('id, user_id, criado_em').eq('casa_id', S.casaId).is('resolvido_em', null).then(ok),
     sb.from('chamadas_ajuda').select('id, user_id, criado_em, comodos!inner ( casa_id, nome )')
       .eq('comodos.casa_id', S.casaId).is('atendida_em', null).then(ok),
     sb.from('comodos').select('id, nome, nao_incomodar').eq('casa_id', S.casaId).order('criado_em').then(ok),
+    sb.from('encomendas').select('id, previsao_inicio, previsao_fim').eq('casa_id', S.casaId).is('recebida_em', null).then(ok),
   ]);
+  const encHoje = encPendentes.filter((e) => statusEncomenda(e).chave === 'hoje').length;
 
   const seletor = el('select', { class: 'seletor-casa', 'aria-label': 'Casa', onchange: (e) => trocarCasa(e.target.value) },
     S.vinculos.map((v) => el('option', { value: v.casa_id, selected: v.casa_id === S.casaId }, v.casas?.nome || 'Casa')));
@@ -339,16 +346,18 @@ async function telaInicio() {
       el('span', { class: 'etiqueta verde' }, 'Agora'),
       el('span', { class: 'titulo-status' }, 'Tudo tranquilo em casa'),
       el('span', { class: 'texto-suave' },
-        quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto'));
+        [quarto?.nao_incomodar ? `Nenhum pedido de ajuda · ${quarto.nome}: não incomodar` : 'Nenhum pedido de ajuda aberto',
+          encHoje ? ` · ${encHoje === 1 ? '1 encomenda pode chegar hoje' : `${encHoje} encomendas podem chegar hoje`}` : ''].join('')));
   }
 
   const projetos = [
     { nome: 'Fora de casa', tipo: 'Segurança', ic: 'porta', rota: '#/fora', status: 'Ativo' },
     { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', ic: 'cama', rota: '#/quarto', status: 'Ativo' },
+    { nome: 'Encomendas', tipo: 'Casa', ic: 'pacote', rota: '#/encomendas', status: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo' },
     { nome: 'Cactos e erva-baleeira', tipo: 'Plantas', ic: 'planta', status: 'Em breve · ESP32' },
     { nome: 'Sismógrafo', tipo: 'Ciência', ic: 'onda', status: 'Em breve · ESP32' },
   ];
-  const filtros = ['Todos', 'Segurança', 'Bem-estar', 'Plantas', 'Ciência'];
+  const filtros = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
   const visiveis = projetos.filter((p) => S.filtro === 'Todos' || p.tipo === S.filtro);
 
   return el('div', { class: 'tela' },
@@ -361,7 +370,7 @@ async function telaInicio() {
       filtros.map((f) => el('button', { type: 'button', class: `chip${S.filtro === f ? ' ativo' : ''}`, 'aria-pressed': String(S.filtro === f), onclick: () => { S.filtro = f; render(); } }, f))),
     el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' },
       el('h2', {}, 'Projetos'),
-      el('span', { class: 'mini' }, '2 ativos · 2 em breve')),
+      el('span', { class: 'mini' }, `${projetos.filter((p) => p.rota).length} ativos · ${projetos.filter((p) => !p.rota).length} em breve`)),
     el('div', { class: 'grade-projetos' },
       visiveis.map((p) => {
         const ativo = Boolean(p.rota);
@@ -666,6 +675,137 @@ async function telaQuarto() {
       el('section', { class: 'card tracejado' },
         el('span', { class: 'rotulo-caps', style: 'color:var(--suave)' }, 'EM BREVE · ESP32'),
         el('span', { class: 'texto-suave' }, 'Ruído, luz e temperatura do quarto, luz de status na porta e o projeto de isolamento acústico.'))));
+}
+
+// ---------------------------------------------------------------------
+// Tela: Encomendas
+// ---------------------------------------------------------------------
+const hojeLocal = () => new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso do celular
+const fmtDia = (d) => { const [a, m, dd] = d.split('-'); return `${dd}/${m}`; };
+
+// Status pela previsão: hoje, atrasada, próxima, sem data ou recebida.
+function statusEncomenda(e) {
+  if (e.recebida_em) return { chave: 'recebida', rotulo: 'Recebida', cor: 'var(--verde)', fundo: 'var(--verde-fundo)' };
+  const hoje = hojeLocal();
+  const ini = e.previsao_inicio;
+  const fim = e.previsao_fim || e.previsao_inicio;
+  if (!ini) return { chave: 'sem_data', rotulo: 'Sem previsão', cor: 'var(--suave)', fundo: 'var(--fundo)' };
+  if (hoje > fim) return { chave: 'atrasada', rotulo: 'Atrasada', cor: '#B81F33', fundo: '#FBE3E6' };
+  if (hoje >= ini) return { chave: 'hoje', rotulo: 'Pode chegar hoje', cor: 'var(--destaque)', fundo: '#F8E2D8' };
+  return { chave: 'proxima', rotulo: 'A caminho', cor: 'var(--ambar)', fundo: 'var(--ambar-fundo)' };
+}
+
+function textoPrevisao(e) {
+  if (!e.previsao_inicio) return 'Sem data prevista';
+  if (!e.previsao_fim || e.previsao_fim === e.previsao_inicio) return `Prevista para ${fmtDia(e.previsao_inicio)}`;
+  return `Entre ${fmtDia(e.previsao_inicio)} e ${fmtDia(e.previsao_fim)}`;
+}
+
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); toast('Código copiado.'); }
+  catch { toast(`Código: ${texto}`); }
+}
+
+function formNovaEncomenda() {
+  if (!S.novaEnc) S.novaEnc = { descricao: '', codigo: '', modo: 'nenhuma', inicio: '', fim: '' };
+  const f = S.novaEnc;
+  const foco = () => { S.digitando = true; };
+  const desfoco = () => { S.digitando = false; };
+
+  const descricao = el('input', { class: 'input', maxlength: '120', placeholder: 'Ex.: Fone novo, livro da faculdade', value: f.descricao, oninput: (e) => { f.descricao = e.target.value; }, onfocus: foco, onblur: desfoco });
+  const codigo = el('input', { class: 'input', maxlength: '40', required: true, autocapitalize: 'characters', autocomplete: 'off', placeholder: 'Ex.: 4821', value: f.codigo, oninput: (e) => { f.codigo = e.target.value; }, onfocus: foco, onblur: desfoco, style: 'font-weight:600;letter-spacing:1px' });
+
+  const modos = [['nenhuma', 'Sem data'], ['dia', 'Um dia'], ['intervalo', 'Intervalo']];
+  const seletorModo = el('div', { role: 'radiogroup', 'aria-label': 'Data prevista', style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:#EDE5DB' },
+    modos.map(([m, r]) => el('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(f.modo === m),
+      style: `min-height:44px;border:none;border-radius:11px;font-size:14px;font-weight:600;background:${f.modo === m ? 'var(--destaque)' : 'transparent'};color:${f.modo === m ? '#fff' : 'var(--texto)'}`,
+      onclick: () => { f.modo = m; render(); },
+    }, r)));
+
+  const inicio = el('input', { class: 'input', type: 'date', value: f.inicio, required: f.modo !== 'nenhuma', oninput: (e) => { f.inicio = e.target.value; }, onfocus: foco, onblur: desfoco });
+  const fim = el('input', { class: 'input', type: 'date', value: f.fim, min: f.inicio || null, required: f.modo === 'intervalo', oninput: (e) => { f.fim = e.target.value; }, onfocus: foco, onblur: desfoco });
+  const botao = el('button', { class: 'botao', type: 'submit' }, icone('mais', { cor: '#fff', tam: 18 }), 'Adicionar encomenda');
+
+  return el('form', { class: 'card', onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (f.modo === 'intervalo' && f.fim && f.inicio && f.fim < f.inicio) { toast('O fim do intervalo precisa ser depois do início.'); return; }
+    botao.disabled = true;
+    try {
+      ok(await sb.from('encomendas').insert({
+        casa_id: S.casaId,
+        codigo: f.codigo.trim(),
+        descricao: f.descricao.trim() || null,
+        previsao_inicio: f.modo === 'nenhuma' ? null : f.inicio || null,
+        previsao_fim: f.modo === 'intervalo' ? f.fim || null : null,
+      }));
+      S.novaEnc = null;
+      S.digitando = false;
+      toast('Encomenda adicionada.');
+      render();
+    } catch { botao.disabled = false; }
+  } },
+    el('h2', { style: 'font-size:17px' }, 'Nova encomenda'),
+    el('label', { class: 'campo' }, el('span', {}, 'Código para receber'), codigo),
+    el('label', { class: 'campo' }, el('span', {}, 'Descrição ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(opcional)')), descricao),
+    el('div', { class: 'campo' }, el('span', {}, 'Data prevista ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(opcional)')), seletorModo),
+    f.modo === 'dia' ? el('label', { class: 'campo' }, el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, 'Dia'), inicio) : null,
+    f.modo === 'intervalo' ? el('div', { class: 'duas-colunas' },
+      el('label', { class: 'campo' }, el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, 'De'), inicio),
+      el('label', { class: 'campo' }, el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, 'Até'), fim)) : null,
+    botao);
+}
+
+function cardEncomenda(e) {
+  const st = statusEncomenda(e);
+  const podeApagar = e.criado_por === uid() || ehAdmin();
+  return el('section', { class: 'card', style: e.recebida_em ? 'opacity:.75' : '' },
+    el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:10px' },
+      el('div', { style: 'display:flex;gap:12px;align-items:center;min-width:0' },
+        el('span', { style: 'width:44px;height:44px;flex-shrink:0;border-radius:14px;background:var(--creme-2);display:flex;align-items:center;justify-content:center' }, icone('pacote', { cor: '#8A7F74' })),
+        el('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:0' },
+          el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, e.descricao || 'Encomenda'),
+          el('span', { class: 'mini' }, textoPrevisao(e)))),
+      el('span', { class: 'etiqueta', style: `flex-shrink:0;padding:5px 10px;background:${st.fundo};color:${st.cor}` }, st.rotulo)),
+    el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:14px;background:var(--fundo)' },
+      el('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:0' },
+        el('span', { class: 'mini' }, 'Código para receber'),
+        el('span', { class: 'sora', style: 'font-size:22px;font-weight:700;letter-spacing:2px;word-break:break-all' }, e.codigo)),
+      el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Copiar código', onclick: () => copiar(e.codigo) }, icone('copiar', { tam: 20 }))),
+    el('span', { class: 'mini' },
+      e.recebida_em
+        ? `Recebida por ${nome(e.recebida_por)} às ${hora(e.recebida_em)} · cadastrada por ${nome(e.criado_por)}`
+        : `Cadastrada por ${nome(e.criado_por)}`),
+    el('div', { style: 'display:flex;gap:8px' },
+      e.recebida_em
+        ? el('button', { type: 'button', class: 'botao contorno', style: 'flex:1;min-height:44px', onclick: async () => { ok(await sb.rpc('marcar_encomenda_recebida', { p_encomenda: e.id, p_recebida: false })); render(); } }, 'Desfazer')
+        : el('button', { type: 'button', class: 'botao', style: 'flex:1', onclick: async () => { ok(await sb.rpc('marcar_encomenda_recebida', { p_encomenda: e.id, p_recebida: true })); toast('Marcada como recebida.'); render(); } }, 'Recebi'),
+      podeApagar ? el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Apagar encomenda', style: 'background:var(--fundo);width:52px;height:52px', onclick: async () => {
+        if (!confirm('Apagar esta encomenda?')) return;
+        ok(await sb.from('encomendas').delete().eq('id', e.id)); render();
+      } }, icone('lixeira', { tam: 18, cor: '#B81F33' })) : null));
+}
+
+async function telaEncomendas() {
+  const limite = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [pendentes, recebidas] = await Promise.all([
+    sb.from('encomendas').select('*').eq('casa_id', S.casaId).is('recebida_em', null).then(ok),
+    sb.from('encomendas').select('*').eq('casa_id', S.casaId).gte('recebida_em', limite).order('recebida_em', { ascending: false }).limit(20).then(ok),
+  ]);
+  const ordem = { atrasada: 0, hoje: 1, proxima: 2, sem_data: 3 };
+  pendentes.sort((a, b) => (ordem[statusEncomenda(a).chave] - ordem[statusEncomenda(b).chave])
+    || (a.previsao_inicio || '9999').localeCompare(b.previsao_inicio || '9999'));
+
+  return el('div', { class: 'tela sem-nav' },
+    cabecalho('Encomendas'),
+    el('div', { class: 'conteudo' },
+      formNovaEncomenda(),
+      el('div', { class: 'secao-titulo' }, el('h2', {}, 'A receber'), el('span', { class: 'mini' }, String(pendentes.length))),
+      pendentes.length ? pendentes.map(cardEncomenda) : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhuma encomenda esperada.'),
+      recebidas.length ? [
+        el('div', { class: 'secao-titulo', style: 'margin-top:8px' }, el('h2', {}, 'Recebidas'), el('span', { class: 'mini' }, 'Últimos 30 dias')),
+        recebidas.map(cardEncomenda),
+      ] : null));
 }
 
 // ---------------------------------------------------------------------
