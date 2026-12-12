@@ -381,8 +381,9 @@ async function telaInicio() {
           el('span', { class: 'nome' }, p.nome),
           el('span', { class: 'tipo' }, p.tipo),
           el('div', { class: 'rodape' },
-            el('span', { style: `font-size:13px;font-weight:600;color:${ativo ? 'var(--verde)' : 'var(--suave)'}` }, p.status),
-            ativo ? el('span', { class: 'seta' }, icone('seta', { cor: '#fff', tam: 18 })) : null),
+            el('span', { class: `pilula${ativo ? '' : ' desligada'}` },
+              el('span', {}, p.status),
+              ativo ? icone('seta', { cor: '#fff', tam: 18 }) : null)),
         ];
         return ativo
           ? el('button', { type: 'button', class: 'card-projeto', onclick: () => ir(p.rota) }, filhos)
@@ -436,7 +437,7 @@ function botaoSos() {
   anel.append(circ);
 
   let timer = null;
-  const b = el('button', { type: 'button', class: 'botao-sos', 'aria-label': 'SOS: segure por 3 segundos para pedir ajuda e enviar sua localização atual' }, anel, 'SOS');
+  const b = el('button', { type: 'button', class: 'botao-sos', 'aria-label': 'SOS: segure por 3 segundos para pedir ajuda e enviar sua localização atual' }, anel);
   const parar = () => { clearTimeout(timer); timer = null; b.classList.remove('segurando'); };
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -698,6 +699,7 @@ function statusEncomenda(e) {
 }
 
 function textoPrevisao(e) {
+  if (e.chegou_sem_aviso) return `Chegou em ${fmtDia(new Date(e.recebida_em || e.criado_em).toLocaleDateString('sv-SE'))}`;
   if (!e.previsao_inicio) return 'Sem data prevista';
   if (!e.previsao_fim || e.previsao_fim === e.previsao_inicio) return `Prevista para ${fmtDia(e.previsao_inicio)}`;
   return `Entre ${fmtDia(e.previsao_inicio)} e ${fmtDia(e.previsao_fim)}`;
@@ -758,6 +760,25 @@ function formNovaEncomenda() {
     botao);
 }
 
+function formChegouSemAviso() {
+  const desc = el('input', { class: 'input', maxlength: '120', placeholder: 'Ex.: Caixa da Shopee para a Tatiana', onfocus: () => { S.digitando = true; }, onblur: () => { S.digitando = false; } });
+  const botao = el('button', { class: 'botao escuro', type: 'submit' }, icone('pacote', { cor: '#F2A27E', tam: 20 }), 'Registrar como recebida');
+  return el('form', { class: 'card', onsubmit: async (ev) => {
+    ev.preventDefault();
+    botao.disabled = true;
+    try {
+      ok(await sb.rpc('registrar_encomenda_recebida', { p_casa: S.casaId, p_descricao: desc.value.trim() || null }));
+      S.digitando = false;
+      toast('Encomenda registrada como recebida.');
+      render();
+    } catch { botao.disabled = false; }
+  } },
+    el('h2', { style: 'font-size:17px' }, 'Chegou uma encomenda sem aviso?'),
+    el('p', { class: 'texto-suave', style: 'margin:0' }, 'Registre o que chegou, mesmo que ninguém tenha cadastrado antes.'),
+    el('label', { class: 'campo' }, el('span', {}, 'O que chegou ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(opcional)')), desc),
+    botao);
+}
+
 function cardEncomenda(e) {
   const st = statusEncomenda(e);
   const podeApagar = e.criado_por === uid() || ehAdmin();
@@ -769,17 +790,21 @@ function cardEncomenda(e) {
           el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, e.descricao || 'Encomenda'),
           el('span', { class: 'mini' }, textoPrevisao(e)))),
       el('span', { class: 'etiqueta', style: `flex-shrink:0;padding:5px 10px;background:${st.fundo};color:${st.cor}` }, st.rotulo)),
-    el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:14px;background:var(--fundo)' },
+    e.codigo ? el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:14px;background:var(--fundo)' },
       el('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:0' },
         el('span', { class: 'mini' }, 'Código para receber'),
         el('span', { class: 'sora', style: 'font-size:22px;font-weight:700;letter-spacing:2px;word-break:break-all' }, e.codigo)),
-      el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Copiar código', onclick: () => copiar(e.codigo) }, icone('copiar', { tam: 20 }))),
+      el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Copiar código', onclick: () => copiar(e.codigo) }, icone('copiar', { tam: 20 }))) : null,
     el('span', { class: 'mini' },
-      e.recebida_em
-        ? `Recebida por ${nome(e.recebida_por)} às ${hora(e.recebida_em)} · cadastrada por ${nome(e.criado_por)}`
-        : `Cadastrada por ${nome(e.criado_por)}`),
+      e.chegou_sem_aviso
+        ? `Chegou sem aviso · recebida por ${nome(e.recebida_por)}${e.recebida_em ? ` às ${hora(e.recebida_em)}` : ''}`
+        : e.recebida_em
+          ? `Recebida por ${nome(e.recebida_por)} às ${hora(e.recebida_em)} · cadastrada por ${nome(e.criado_por)}`
+          : `Cadastrada por ${nome(e.criado_por)}`),
     el('div', { style: 'display:flex;gap:8px' },
-      e.recebida_em
+      e.chegou_sem_aviso
+        ? el('span', { style: 'flex:1' })
+        : e.recebida_em
         ? el('button', { type: 'button', class: 'botao contorno', style: 'flex:1;min-height:44px', onclick: async () => { ok(await sb.rpc('marcar_encomenda_recebida', { p_encomenda: e.id, p_recebida: false })); render(); } }, 'Desfazer')
         : el('button', { type: 'button', class: 'botao', style: 'flex:1', onclick: async () => { ok(await sb.rpc('marcar_encomenda_recebida', { p_encomenda: e.id, p_recebida: true })); toast('Marcada como recebida.'); render(); } }, 'Recebi'),
       podeApagar ? el('button', { type: 'button', class: 'botao-icone claro', 'aria-label': 'Apagar encomenda', style: 'background:var(--fundo);width:52px;height:52px', onclick: async () => {
@@ -801,6 +826,7 @@ async function telaEncomendas() {
   return el('div', { class: 'tela sem-nav' },
     cabecalho('Encomendas'),
     el('div', { class: 'conteudo' },
+      formChegouSemAviso(),
       formNovaEncomenda(),
       el('div', { class: 'secao-titulo' }, el('h2', {}, 'A receber'), el('span', { class: 'mini' }, String(pendentes.length))),
       pendentes.length ? pendentes.map(cardEncomenda) : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhuma encomenda esperada.'),

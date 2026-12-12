@@ -45,7 +45,11 @@ PARAMS = {
         "janela": "#FFE7C2",
         "rosa": "#E98AA8",
         "vermelho": "#D7263D",
+        "vermelho_escuro": "#A3192B",
+        "metal": "#C9C2CC",
     },
+    # fonte do texto "SOS" (se não existir, usa a fonte padrão do Blender)
+    "fonte_sos": "",
 }
 
 B = 0.16  # altura da base redonda (os objetos ficam em cima dela)
@@ -134,7 +138,7 @@ def limpar():
     _mats.clear()
 
 
-def preparar_cena(alvo_z=0.6, escala_camera=4.2):
+def preparar_cena(alvo_z=0.6, escala_camera=4.2, camera=(7, -7, 6.6), sombra=True):
     cena = bpy.context.scene
     cena.render.engine = "CYCLES"
     cena.cycles.device = "CPU"
@@ -157,7 +161,7 @@ def preparar_cena(alvo_z=0.6, escala_camera=4.2):
     bpy.ops.object.empty_add(location=(0, 0, alvo_z))
     alvo = bpy.context.object
 
-    bpy.ops.object.camera_add(location=(7, -7, 6.6))
+    bpy.ops.object.camera_add(location=camera)
     cam = bpy.context.object
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = escala_camera
@@ -173,9 +177,10 @@ def preparar_cena(alvo_z=0.6, escala_camera=4.2):
     c.target = alvo
 
     # chão invisível que só recebe a sombra
-    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
-    chao = bpy.context.object
-    chao.is_shadow_catcher = True
+    if sombra:
+        bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
+        chao = bpy.context.object
+        chao.is_shadow_catcher = True
 
 
 def renderizar(nome):
@@ -296,6 +301,39 @@ def cena_sismografo():
     renderizar("sismografo")
 
 
+def cena_sos():
+    escuro = mat("escuro", 0.45)
+    cilindro(1.3, 0.28, (0, 0, 0.14), escuro, vertices=96, bevel=0.08)
+    m = mat("metal", 0.25)
+    m.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.85
+    cilindro(1.08, 0.16, (0, 0, 0.34), m, vertices=96, bevel=0.05)
+    cilindro(0.98, 0.1, (0, 0, 0.44), mat("vermelho_escuro", 0.5), vertices=96, bevel=0.03)
+    vermelho = mat("vermelho", 0.18)
+    p = vermelho.node_tree.nodes["Principled BSDF"]
+    p.inputs["Coat Weight"].default_value = 0.6
+    p.inputs["Coat Roughness"].default_value = 0.08
+    cilindro(0.9, 0.34, (0, 0, 0.62), vermelho, vertices=128, bevel=0.16)
+    bpy.ops.object.text_add(location=(0, -0.02, 0.785))
+    txt = bpy.context.object
+    txt.data.body = "SOS"
+    txt.data.align_x = "CENTER"
+    txt.data.align_y = "CENTER"
+    txt.data.size = 0.62
+    txt.data.extrude = 0.025
+    txt.data.bevel_depth = 0.008
+    fonte = PARAMS["fonte_sos"]
+    if fonte and os.path.exists(fonte):
+        txt.data.font = bpy.data.fonts.load(fonte)
+    txt.data.materials.append(mat("branco", 0.35))
+    bpy.ops.object.light_add(type="AREA", location=(-1.5, -2.5, 4))
+    luz = bpy.context.object
+    luz.data.energy = 220
+    luz.data.size = 2.5
+    c = luz.constraints.new("TRACK_TO")
+    c.target = bpy.data.objects["Empty"]
+    renderizar("sos")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -303,11 +341,15 @@ CENAS = {
     "encomenda": cena_encomenda,
     "cacto": cena_cacto,
     "sismografo": cena_sismografo,
+    "sos": cena_sos,
 }
 
 if __name__ == "__main__":
     pedidas = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(CENAS)
     for nome in pedidas:
         limpar()
-        preparar_cena()
+        if nome == "sos":
+            preparar_cena(alvo_z=0.45, escala_camera=3.0, camera=(0, -5.5, 8), sombra=False)
+        else:
+            preparar_cena()
         CENAS[nome]()

@@ -78,8 +78,10 @@ h1, h2, h3 { margin: 0; }
 .card-projeto .imagem { width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: var(--creme-2); overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .card-projeto .nome { font-family: 'Sora', sans-serif; font-size: 15px; font-weight: 600; padding: 2px 4px 0; }
 .card-projeto .tipo { font-size: 12px; color: var(--suave); padding: 0 4px; }
-.card-projeto .rodape { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 0; min-height: 36px; }
+.card-projeto .rodape { display: flex; padding: 6px 0 0; }
 .seta { width: 36px; height: 36px; border-radius: 10px; background: var(--destaque); display: inline-flex; align-items: center; justify-content: center; }
+.pilula { flex: 1; min-height: 44px; border-radius: 12px; background: var(--destaque); color: #fff; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 0 14px; }
+.pilula.desligada { background: var(--fundo); color: var(--suave); justify-content: center; font-size: 13px; }
 .card-projeto.desligado { opacity: .8; }
 
 /* Navegação inferior */
@@ -101,8 +103,9 @@ h1, h2, h3 { margin: 0; }
 
 /* Fora de casa */
 .card-sos { background: var(--escuro); color: #fff; border-radius: 24px; padding: 26px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.botao-sos { position: relative; width: 156px; height: 156px; border-radius: 50%; border: 6px solid #3A2228; background: radial-gradient(circle at 35% 30%, #F0566A 0%, #D7263D 60%, #A3192B 100%); color: #fff; font-family: 'Sora', sans-serif; font-size: 40px; font-weight: 700; letter-spacing: 2px; box-shadow: 0 0 0 10px #D7263D26, 0 12px 30px #D7263D55; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.botao-sos svg.anel { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); transform: rotate(-90deg); pointer-events: none; }
+.botao-sos { position: relative; width: 200px; height: 200px; border: none; border-radius: 50%; background: url('img/sos.webp') center / contain no-repeat; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform .15s ease, filter .15s ease; }
+.botao-sos.segurando { transform: scale(.95); filter: brightness(1.08); }
+.botao-sos svg.anel { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); transform: rotate(-90deg); pointer-events: none; }
 .botao-sos svg.anel circle { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 534; stroke-dashoffset: 534; }
 .botao-sos.segurando svg.anel circle { transition: stroke-dashoffset 3s linear; stroke-dashoffset: 0; }
 .acoes-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
