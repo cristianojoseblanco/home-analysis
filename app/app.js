@@ -225,52 +225,49 @@ function telaConfig() {
 }
 
 // ---------------------------------------------------------------------
-// Tela: login por código no e-mail
+// Tela: login com e-mail e senha (sem envio de e-mail)
 // ---------------------------------------------------------------------
 function telaLogin() {
-  const estado = { email: '', enviado: false };
+  let modo = 'entrar'; // 'entrar' | 'criar'
   const caixa = el('div', { style: 'display:flex;flex-direction:column;gap:16px' });
 
-  function passoEmail() {
+  function montar() {
+    const criar = modo === 'criar';
     const email = el('input', { class: 'input', type: 'email', autocomplete: 'email', inputmode: 'email', placeholder: 'seu@email.com', required: true });
-    const nomeIn = el('input', { class: 'input', type: 'text', autocomplete: 'given-name', placeholder: 'Ex.: Cristiano' });
-    const botao = el('button', { class: 'botao', type: 'submit' }, 'Receber código');
+    const senha = el('input', { class: 'input', type: 'password', autocomplete: criar ? 'new-password' : 'current-password', minlength: '6', placeholder: criar ? 'Mínimo de 6 caracteres' : 'Sua senha', required: true });
+    const nomeIn = criar ? el('input', { class: 'input', type: 'text', autocomplete: 'given-name', placeholder: 'Ex.: Cristiano', required: true }) : null;
+    const botao = el('button', { class: 'botao', type: 'submit' }, criar ? 'Criar conta' : 'Entrar');
+
+    const abas = el('div', { role: 'tablist', style: 'display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:#EDE5DB' },
+      ['entrar', 'criar'].map((m) => el('button', {
+        type: 'button', role: 'tab', 'aria-selected': String(modo === m),
+        style: `min-height:44px;border:none;border-radius:11px;font-size:14px;font-weight:600;background:${modo === m ? 'var(--destaque)' : 'transparent'};color:${modo === m ? '#fff' : 'var(--texto)'}`,
+        onclick: () => { modo = m; montar(); },
+      }, m === 'entrar' ? 'Entrar' : 'Criar conta')));
+
     const form = el('form', { style: 'display:flex;flex-direction:column;gap:14px', onsubmit: async (ev) => {
       ev.preventDefault();
       botao.disabled = true;
       try {
-        estado.email = email.value.trim().toLowerCase();
-        const dados = nomeIn.value.trim() ? { nome: nomeIn.value.trim() } : undefined;
-        ok(await sb.auth.signInWithOtp({ email: estado.email, options: { shouldCreateUser: true, data: dados } }));
-        toast('Código enviado. Confira seu e-mail.');
-        passoCodigo();
+        const e = email.value.trim().toLowerCase();
+        if (criar) {
+          const r = ok(await sb.auth.signUp({ email: e, password: senha.value, options: { data: { nome: nomeIn.value.trim() } } }));
+          if (!r.session) toast('Conta criada, mas o Supabase ainda pede confirmação por e-mail. Desligue "Confirm email" nas configurações.');
+        } else {
+          ok(await sb.auth.signInWithPassword({ email: e, password: senha.value }));
+        }
       } catch { botao.disabled = false; }
     } },
       el('label', { class: 'campo' }, el('span', {}, 'E-mail'), email),
-      el('label', { class: 'campo' }, el('span', {}, 'Seu nome ', el('span', { class: 'mini', style: 'font-family:Inter;font-weight:400' }, '(só no primeiro acesso)')), nomeIn),
-      botao);
-    caixa.replaceChildren(form);
-  }
-
-  function passoCodigo() {
-    const codigo = el('input', { class: 'input', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '10', placeholder: '000000', required: true, style: 'letter-spacing:6px;font-size:22px;text-align:center' });
-    const botao = el('button', { class: 'botao', type: 'submit' }, 'Entrar');
-    const form = el('form', { style: 'display:flex;flex-direction:column;gap:14px', onsubmit: async (ev) => {
-      ev.preventDefault();
-      botao.disabled = true;
-      try {
-        ok(await sb.auth.verifyOtp({ email: estado.email, token: codigo.value.trim(), type: 'email' }));
-      } catch { botao.disabled = false; }
-    } },
-      el('p', { class: 'texto-suave', style: 'margin:0' }, 'Enviamos um código para ', el('b', {}, estado.email), '. Digite aqui:'),
-      el('label', { class: 'campo' }, el('span', { class: 'oculto' }, 'Código'), codigo),
+      criar ? el('label', { class: 'campo' }, el('span', {}, 'Seu nome'), nomeIn) : null,
+      el('label', { class: 'campo' }, el('span', {}, 'Senha'), senha),
       botao,
-      el('button', { type: 'button', class: 'link', onclick: passoEmail }, 'Usar outro e-mail'));
-    caixa.replaceChildren(form);
-    codigo.focus();
+      criar ? null : el('p', { class: 'mini', style: 'margin:0;text-align:center' }, 'Esqueceu a senha? Peça para um admin da casa redefinir.'));
+
+    caixa.replaceChildren(abas, form);
   }
 
-  passoEmail();
+  montar();
   return el('main', { class: 'login' },
     el('div', { class: 'marca' },
       el('img', { src: 'icons/icon-192.png', alt: '' }),
