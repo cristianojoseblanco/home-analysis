@@ -50,6 +50,10 @@ PARAMS = {
         "dourado": "#E8B44A",
         "azulejo": "#DCEAF0",
         "agua": "#8FC9E8",
+        "verde_claro": "#8DBE7E",
+        "aloe": "#7FAF8A",
+        "azul": "#4D7FB8",
+        "cinza": "#8A8590",
     },
     # fonte do texto "SOS" (se não existir, usa a fonte padrão do Blender)
     "fonte_sos": "",
@@ -488,6 +492,197 @@ ICONES = {
 }
 
 
+def folha(loc, comprimento, largura, angulo_z, inclinacao, material):
+    """Folha alongada (esfera achatada) saindo do centro."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=loc, segments=24, ring_count=12)
+    o = bpy.context.object
+    o.scale = (comprimento, largura, largura * 0.35)
+    o.rotation_euler = (0, -inclinacao, angulo_z)
+    return acabamento(o, material)
+
+
+def cena_erva_baleeira():
+    base_redonda()
+    cilindro(0.36, 0.48, (0, 0, B + 0.24), mat("terracota", 0.7))
+    cilindro(0.4, 0.1, (0, 0, B + 0.48), mat("terracota", 0.7))
+    cilindro(0.35, 0.02, (0, 0, B + 0.53), mat("terra", 0.9))
+    verde = mat("verde", 0.55)
+    claro = mat("verde_claro", 0.55)
+    for i, (x, y, h) in enumerate([(0, 0, 1.0), (0.12, 0.08, 0.85), (-0.12, -0.05, 0.9), (0.05, -0.14, 0.75)]):
+        cilindro(0.025, h, (x, y, B + 0.53 + h / 2), mat("madeira_escura"), vertices=8, bevel=0.0)
+        for j in range(4):
+            ang = math.radians(j * 90 + i * 37)
+            z = B + 0.53 + h * (0.45 + 0.17 * j)
+            folha((x + 0.16 * math.cos(ang), y + 0.16 * math.sin(ang), z), 0.2, 0.07, ang, math.radians(25), verde if j % 2 else claro)
+        for k in range(5):
+            a = math.radians(k * 72)
+            esfera(0.03, (x + 0.04 * math.cos(a), y + 0.04 * math.sin(a), B + 0.53 + h + 0.03), mat("branco", 0.5))
+    renderizar("erva_baleeira")
+
+
+def cena_babosa():
+    base_redonda()
+    cilindro(0.4, 0.42, (0, 0, B + 0.21), mat("creme", 0.6))
+    cilindro(0.44, 0.08, (0, 0, B + 0.42), mat("creme_escuro", 0.6))
+    cilindro(0.39, 0.02, (0, 0, B + 0.46), mat("terra", 0.9))
+    aloe = mat("aloe", 0.45)
+    for anel, (n, incl, alt, r) in enumerate([(7, 55, 0.75, 0.09), (5, 30, 0.85, 0.08), (3, 12, 0.7, 0.07)]):
+        for i in range(n):
+            ang = 2 * math.pi * i / n + anel * 0.4
+            dx, dy = math.cos(ang), math.sin(ang)
+            inc = math.radians(incl)
+            cx = dx * math.sin(inc) * alt / 2
+            cy = dy * math.sin(inc) * alt / 2
+            cz = B + 0.48 + math.cos(inc) * alt / 2
+            bpy.ops.mesh.primitive_cone_add(radius1=r, radius2=0.005, depth=alt, location=(cx, cy, cz), vertices=12)
+            o = bpy.context.object
+            o.scale = (1, 0.55, 1)
+            o.rotation_euler = (0, inc, ang)
+            o.rotation_mode = "ZYX"
+            o.rotation_euler = (0, inc, ang)
+            acabamento(o, aloe)
+    renderizar("babosa")
+
+
+def cena_maquina():
+    base_redonda()
+    caixa((1.0, 0.95, 1.15), (0, 0, B + 0.575), mat("branco", 0.4), 0.06)
+    caixa((1.0, 0.95, 0.2), (0, 0, B + 1.05), mat("creme_escuro", 0.4), 0.04)
+    cilindro(0.33, 0.06, (0, -0.49, B + 0.5), mat("metal", 0.3), rot=(math.radians(90), 0, 0))
+    cilindro(0.26, 0.07, (0, -0.5, B + 0.5), mat("agua", 0.1), rot=(math.radians(90), 0, 0))
+    cilindro(0.07, 0.05, (0.3, -0.48, B + 1.05), mat("terracota", 0.4), rot=(math.radians(90), 0, 0))
+    for i in range(3):
+        esfera(0.03, (-0.3 + i * 0.1, -0.48, B + 1.05), mat("escuro", 0.4))
+    # o sensor de vibração em cima
+    caixa((0.18, 0.12, 0.04), (0.2, 0.15, B + 1.17), mat("verde_escuro", 0.4), 0.01)
+    renderizar("maquina")
+
+
+def cena_botijao():
+    base_redonda()
+    caixa((1.1, 1.1, 0.1), (0, 0, B + 0.05), mat("cinza", 0.5), 0.03)
+    caixa((0.26, 0.05, 0.12), (0.3, -0.56, B + 0.06), mat("escuro", 0.4), 0.01)
+    caixa((0.18, 0.02, 0.07), (0.3, -0.585, B + 0.065), mat("verde_claro", 0.3, 0.6), 0.0)
+    corpo = mat("azul", 0.35)
+    cilindro(0.42, 0.75, (0, 0, B + 0.55), corpo, bevel=0.12)
+    esfera(0.42, (0, 0, B + 0.93), corpo, (1, 1, 0.45))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.26, minor_radius=0.04, location=(0, 0, B + 1.15))
+    acabamento(bpy.context.object, mat("metal", 0.3))
+    cilindro(0.06, 0.18, (0, 0, B + 1.17), mat("dourado", 0.3))
+    renderizar("botijao")
+
+
+def cena_remedios():
+    base_redonda()
+    branco = mat("branco", 0.4)
+    # armário oco: fundo, laterais, topo, base e prateleira
+    caixa((1.0, 0.05, 1.1), (0, 0.32, B + 0.55), mat("creme_escuro", 0.6), 0.01)
+    caixa((0.05, 0.45, 1.1), (-0.475, 0.1, B + 0.55), branco, 0.015)
+    caixa((0.05, 0.45, 1.1), (0.475, 0.1, B + 0.55), branco, 0.015)
+    caixa((1.0, 0.45, 0.05), (0, 0.1, B + 1.08), branco, 0.015)
+    caixa((1.0, 0.45, 0.05), (0, 0.1, B + 0.025), branco, 0.015)
+    caixa((0.9, 0.42, 0.03), (0, 0.1, B + 0.55), branco, 0.01)
+    cores = ["terracota", "verde", "lavanda", "dourado", "pessego", "azul"]
+    for i, c in enumerate(cores):
+        x = -0.28 + (i % 3) * 0.28
+        z = B + 0.17 + (i // 3) * 0.53
+        cilindro(0.08, 0.24, (x, 0.12, z), mat(c, 0.4))
+        cilindro(0.085, 0.05, (x, 0.12, z + 0.14), branco)
+    # porta aberta para a direita, sem esconder os frascos
+    ang = math.radians(-35)
+    caixa((0.98, 0.05, 1.08), (0.5 + 0.49 * math.cos(ang), -0.13 + 0.49 * math.sin(ang), B + 0.55), mat("creme", 0.4), 0.03, rot=(0, 0, ang))
+    cilindro(0.07, 0.16, (-0.6, -0.55, B + 0.07), mat("terracota", 0.3), rot=(0, math.radians(90), math.radians(30)))
+    renderizar("remedios")
+
+
+def cena_correio():
+    base_redonda()
+    cilindro(0.06, 0.8, (0, 0, B + 0.4), mat("madeira_escura"))
+    caixa((0.5, 0.85, 0.4), (0, 0, B + 0.95), mat("terracota", 0.5), 0.03)
+    cilindro(0.25, 0.85, (0, 0, B + 1.15), mat("terracota", 0.5), rot=(math.radians(90), 0, 0))
+    caixa((0.3, 0.02, 0.2), (0, -0.44, B + 0.98), mat("escuro", 0.5), 0.0)
+    caixa((0.32, 0.02, 0.22), (0, -0.5, B + 1.25), mat("branco", 0.5), 0.0, rot=(math.radians(-20), 0, 0))
+    caixa((0.04, 0.04, 0.35), (0.3, 0.1, B + 1.1), mat("vermelho", 0.4), 0.01)
+    caixa((0.04, 0.18, 0.1), (0.3, 0.18, B + 1.22), mat("vermelho", 0.4), 0.01)
+    renderizar("correio")
+
+
+def cena_chaves():
+    base_redonda()
+    metal = mat("dourado", 0.25)
+    metal.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.7
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.25, minor_radius=0.03, location=(0, 0, B + 0.04))
+    acabamento(bpy.context.object, mat("metal", 0.3))
+    for ang, cor in [(-0.5, metal), (0.6, mat("metal", 0.3))]:
+        dx, dy = math.cos(ang), math.sin(ang)
+        cilindro(0.15, 0.05, (0.3 * dx, 0.3 * dy, B + 0.04), cor)
+        caixa((0.6, 0.1, 0.04), (0.65 * dx, 0.65 * dy, B + 0.04), cor, 0.01, rot=(0, 0, ang))
+        caixa((0.08, 0.08, 0.04), (0.8 * dx + 0.06 * dy, 0.8 * dy - 0.06 * dx, B + 0.04), cor, 0.01, rot=(0, 0, ang))
+    cilindro(0.25, 0.1, (-0.45, -0.35, B + 0.07), mat("branco", 0.4), bevel=0.04)
+    cilindro(0.12, 0.02, (-0.45, -0.35, B + 0.125), mat("terracota", 0.4), bevel=0.0)
+    renderizar("chaves")
+
+
+def cena_tv():
+    base_redonda()
+    caixa((1.5, 0.12, 0.9), (0, 0.2, B + 0.75), mat("escuro", 0.3), 0.03)
+    caixa((1.38, 0.02, 0.78), (0, 0.13, B + 0.75), mat("azul", 0.2, 0.25), 0.0)
+    caixa((0.1, 0.1, 0.25), (0, 0.25, B + 0.18), mat("escuro", 0.4), 0.02)
+    caixa((0.5, 0.3, 0.05), (0, 0.25, B + 0.03), mat("escuro", 0.4), 0.02)
+    caixa((0.18, 0.5, 0.06), (0.55, -0.55, B + 0.03), mat("cinza", 0.5), 0.03, rot=(0, 0, math.radians(20)))
+    esfera(0.035, (0.5, -0.38, B + 0.07), mat("vermelho", 0.4))
+    for i in range(4):
+        esfera(0.025, (0.58 - 0.02 * i, -0.5 - 0.06 * i, B + 0.07), mat("branco", 0.4))
+    renderizar("tv")
+
+
+def cena_energia():
+    base_redonda()
+    vidro = mat("janela", 0.2, 1.5)
+    esfera(0.4, (0, 0, B + 1.0), vidro, (1, 1, 1.1))
+    cone(0.22, 0.17, 0.25, (0, 0, B + 0.62), mat("janela", 0.3, 0.8))
+    m = mat("metal", 0.3)
+    for i in range(4):
+        cilindro(0.18, 0.05, (0, 0, B + 0.48 - i * 0.07), m)
+    cilindro(0.08, 0.06, (0, 0, B + 0.2), mat("escuro", 0.4))
+    caixa((0.35, 0.22, 0.5), (0.75, -0.3, B + 0.25), mat("verde_escuro", 0.4), 0.03)
+    caixa((0.12, 0.1, 0.06), (0.75, -0.3, B + 0.53), mat("metal", 0.3), 0.01)
+    renderizar("energia")
+
+
+def cena_wifi():
+    base_redonda()
+    caixa((0.9, 0.55, 0.18), (0, 0.1, B + 0.09), mat("branco", 0.4), 0.04)
+    for x in (-0.3, 0.3):
+        cilindro(0.04, 0.6, (x, 0.3, B + 0.45), mat("escuro", 0.4))
+    for i in range(4):
+        esfera(0.025, (-0.2 + i * 0.13, -0.18, B + 0.12), mat("verde_claro", 0.3, 1.0))
+    for k, r in enumerate([0.35, 0.6, 0.85]):
+        pts = []
+        for j in range(25):
+            a = math.radians(45 + 90 * j / 24)
+            pts.append((r * math.cos(a), r * math.sin(a)))
+        for j in range(24, -1, -1):
+            a = math.radians(45 + 90 * j / 24)
+            pts.append(((r + 0.07) * math.cos(a), (r + 0.07) * math.sin(a)))
+        poligono([(x, z + 0.55) for x, z in pts], 0.06, (0, 0, 0), mat("terracota" if k == 1 else "pessego", 0.4), bevel=0.02)
+    renderizar("wifi")
+
+
+def cena_estacao():
+    base_redonda()
+    cilindro(0.04, 1.4, (0, 0, B + 0.7), mat("metal", 0.3))
+    for i in range(5):
+        caixa((0.55 - i * 0.02, 0.55 - i * 0.02, 0.05), (0, 0, B + 0.6 + i * 0.09), mat("branco", 0.4), 0.02)
+    caixa((0.45, 0.45, 0.04), (0, 0, B + 1.06), mat("branco", 0.4), 0.02)
+    for i in range(3):
+        a = math.radians(i * 120)
+        caixa((0.35, 0.025, 0.025), (0.175 * math.cos(a), 0.175 * math.sin(a), B + 1.42), mat("escuro"), 0.005, rot=(0, 0, a))
+        esfera(0.07, (0.35 * math.cos(a), 0.35 * math.sin(a), B + 1.42), mat("terracota", 0.4))
+    esfera(0.18, (-0.8, 0.45, B + 1.25), mat("dourado", 0.3, 1.0))
+    renderizar("estacao")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -497,6 +692,17 @@ CENAS = {
     "sismografo": cena_sismografo,
     "sos": cena_sos,
     "chuveiro": cena_chuveiro,
+    "erva_baleeira": cena_erva_baleeira,
+    "babosa": cena_babosa,
+    "maquina": cena_maquina,
+    "botijao": cena_botijao,
+    "remedios": cena_remedios,
+    "correio": cena_correio,
+    "chaves": cena_chaves,
+    "tv": cena_tv,
+    "energia": cena_energia,
+    "wifi": cena_wifi,
+    "estacao": cena_estacao,
     **ICONES,
 }
 
