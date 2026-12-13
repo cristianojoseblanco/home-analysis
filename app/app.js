@@ -259,6 +259,7 @@ function assinarTempoReal() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'encomendas', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'banhos', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chuveiros', filter: filtro }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fila_banho', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projetos', filter: filtro }, async () => { await carregarProjetos(); aoMudar(); })
@@ -960,11 +961,17 @@ const fmtDuracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} 
 
 async function telaBanho() {
   const admin = ehAdmin();
-  const [chuveiros, banhosHoje] = await Promise.all([
+  const [chuveiros, banhosHoje, filaHoje] = await Promise.all([
     sb.from('chuveiros').select('id, nome, ordem').eq('casa_id', S.casaId).order('ordem').then(ok),
     sb.from('banhos').select('id, chuveiro_id, ligado_por, ligado_em, desligado_em').eq('casa_id', S.casaId)
       .or(`desligado_em.is.null,ligado_em.gte.${inicioDoDia()}`).order('ligado_em', { ascending: false }).limit(40).then(ok),
+    sb.from('fila_banho').select('id, user_id, entrou_em, saiu_em, motivo_saida, removido_por').eq('casa_id', S.casaId)
+      .or(`saiu_em.is.null,entrou_em.gte.${inicioDoDia()}`).order('entrou_em').limit(60)
+      .then((r) => (r.error ? [] : r.data || [])),  // sem o SQL 009, segue sem fila
   ]);
+  const seisHoras = Date.now() - 6 * 3600 * 1000;
+  const fila = filaHoje.filter((f) => !f.saiu_em && new Date(f.entrou_em).getTime() > seisHoras);
+  const minhaVez = fila.findIndex((f) => f.user_id === uid());
   const atual = banhosHoje.find((b) => !b.desligado_em);
   const nomeChuveiro = (id) => chuveiros.find((c) => c.id === id)?.nome || 'Chuveiro';
 
@@ -986,7 +993,25 @@ async function telaBanho() {
   }
 
   const desligar = async (b) => { ok(await sb.rpc('desligar_chuveiro', { p_banho: b.id })); toast('Chuveiro desligado.'); render(); };
-  const ligar = async (c) => { ok(await sb.rpc('ligar_chuveiro', { p_chuveiro: c.id })); toast(`${c.nome}: ligado.`); render(); };
+  const ligar = async (c) => {
+    if (fila.length && fila[0].user_id !== uid()
+      && !confirm(`${nome(fila[0].user_id)} é o próximo da fila. Ligar mesmo assim?`)) return;
+    ok(await sb.rpc('ligar_chuveiro', { p_chuveiro: c.id }));
+    toast(`${c.nome}: ligado.`);
+    render();
+  };
+  const entrarFila = async () => {
+    ok(await sb.rpc('entrar_fila_banho', { p_casa: S.casaId }));
+    toast('Você entrou na fila.');
+    render();
+  };
+  const tirarDaFila = async (f) => {
+    const eu = f.user_id === uid();
+    if (!confirm(eu ? 'Sair da fila?' : `Tirar ${nome(f.user_id)} da fila? Fica registrado que foi você.`)) return;
+    ok(await sb.rpc('sair_fila_banho', { p_fila: f.id }));
+    toast(eu ? 'Você saiu da fila.' : `${nome(f.user_id)} saiu da fila.`);
+    render();
+  };
 
   const destaque = atual
     ? el('section', { class: 'card-sos', style: 'align-items:stretch;gap:12px;padding:20px' },
@@ -1001,7 +1026,9 @@ async function telaBanho() {
       img3d('chuveiro', 64),
       el('div', { style: 'display:flex;flex-direction:column;gap:2px' },
         el('span', { class: 'sora', style: 'font-size:17px;font-weight:700;color:var(--verde)' }, 'Todos os chuveiros livres'),
-        el('span', { class: 'texto-suave' }, 'Só um pode ficar ligado por vez.')));
+        el('span', { class: 'texto-suave' }, fila.length
+          ? (minhaVez === 0 ? 'É a sua vez: você é o 1º da fila.' : `Vez de ${nome(fila[0].user_id)} (1º da fila).`)
+          : 'Só um pode ficar ligado por vez.')));
 
   const cards = chuveiros.map((c) => {
     const ligadoAqui = atual && atual.chuveiro_id === c.id;
@@ -1013,15 +1040,31 @@ async function telaBanho() {
           ligadoAqui ? `Em uso · ${nome(atual.ligado_por)}` : outroLigado ? 'Aguardando' : 'Livre')),
       ligadoAqui
         ? el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', onclick: () => desligar(atual).catch(() => {}) }, 'Desligar')
-        : el('button', { type: 'button', class: 'botao', style: 'min-width:120px', disabled: Boolean(outroLigado), onclick: () => ligar(c).catch(() => {}) }, 'Ligar'));
+        : outroLigado
+          ? (minhaVez >= 0
+            ? el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', disabled: true }, `Na fila · ${minhaVez + 1}º`)
+            : el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', onclick: () => entrarFila().catch(() => {}) }, 'Entrar na fila'))
+          : el('button', { type: 'button', class: 'botao', style: 'min-width:120px', onclick: () => ligar(c).catch(() => {}) }, 'Ligar'));
   });
 
   const historico = banhosHoje.filter((b) => b.desligado_em);
+  const secaoFila = fila.length
+    ? [el('div', { class: 'secao-titulo', style: 'margin-top:8px' }, el('h2', {}, 'Fila'), el('span', { class: 'mini' }, `${fila.length} esperando`)),
+      el('div', { class: 'lista' }, fila.map((f, i) => el('div', { class: 'linha-lista', style: 'gap:12px' },
+        el('span', { class: 'sora', style: 'font-weight:700;width:26px;color:var(--destaque)' }, `${i + 1}º`),
+        el('span', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px' },
+          el('span', {}, f.user_id === uid() ? `${nome(f.user_id)} (você)` : nome(f.user_id)),
+          el('span', { class: 'mini' }, `na fila desde ${hora(f.entrou_em)}`)),
+        el('button', { type: 'button', class: 'botao contorno', style: 'min-height:36px;padding:6px 14px;font-size:13px', onclick: () => tirarDaFila(f).catch(() => {}) },
+          f.user_id === uid() ? 'Sair' : 'Tirar'))))]
+    : null;
+  const saidasFila = filaHoje.filter((f) => f.motivo_saida === 'removido' || f.motivo_saida === 'expirou');
   return el('div', { class: 'tela sem-nav' },
     cabecalho('Banho'),
     el('div', { class: 'conteudo' },
       destaque,
       cards,
+      secaoFila,
       el('div', { class: 'secao-titulo', style: 'margin-top:8px' }, el('h2', {}, 'Hoje'), el('span', { class: 'mini' }, `${historico.length} banho${historico.length === 1 ? '' : 's'}`)),
       historico.length
         ? historico.map((b) => {
@@ -1031,7 +1074,17 @@ async function telaBanho() {
             el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(b.ligado_por)), el('span', { class: 'texto-suave' }, `${nomeChuveiro(b.chuveiro_id)} · ${fmtDuracao(min)}`)),
             el('span', { class: 'hora' }, `${hora(b.ligado_em)}–${hora(b.desligado_em)}`));
         })
-        : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhum banho registrado hoje.')));
+        : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhum banho registrado hoje.'),
+      saidasFila.length
+        ? [el('div', { class: 'secao-titulo', style: 'margin-top:8px' }, el('h2', {}, 'Saídas da fila')),
+          saidasFila.map((f) => el('div', { class: 'registro' },
+            el('span', { class: 'ponto', style: 'background:var(--destaque)', 'aria-hidden': 'true' }),
+            el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(f.user_id)),
+              el('span', { class: 'texto-suave' }, f.motivo_saida === 'expirou'
+                ? 'Saiu sozinho depois de 6 horas na fila'
+                : f.removido_por === f.user_id ? 'Saiu da fila' : `Tirado da fila por ${nome(f.removido_por)}`)),
+            el('span', { class: 'hora' }, hora(f.saiu_em))))]
+        : null));
 }
 
 // Atualiza o tempo do banho em andamento a cada 30 s.
