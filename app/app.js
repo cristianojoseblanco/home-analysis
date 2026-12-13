@@ -378,6 +378,8 @@ async function telaInicio() {
     { nome: 'Controle da TV', tipo: 'Casa', img: 'tv', status: 'Em breve · infravermelho' },
     { nome: 'Energia da casa', tipo: 'Casa', img: 'energia', status: 'Em breve · ESP32' },
     { nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32' },
+    { nome: 'Estroboscópio', tipo: 'Ciência', img: 'estroboscopio', status: 'Em breve · ESP32' },
+    { nome: 'Aliasing no ADC', tipo: 'Ciência', img: 'aliasing', status: 'Em breve · ESP32' },
     { nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', status: 'Em breve · ESP32' },
     { nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32' },
     { nome: 'Rega automática', tipo: 'Plantas', img: 'rega', status: 'Em breve · ESP32' },

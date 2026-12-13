@@ -1004,6 +1004,56 @@ def cena_camera():
     renderizar("camera")
 
 
+def cena_estroboscopio():
+    base_redonda()
+    # ventilador de mesa virado para a câmera
+    cilindro(0.32, 0.06, (0.15, 0.25, B + 0.03), mat("branco", 0.4))
+    cilindro(0.04, 0.7, (0.15, 0.25, B + 0.38), mat("branco", 0.4))
+    eixo = math.radians(-45)
+    cx, cy, cz = 0.22, 0.18, B + 0.82
+    esfera(0.11, (cx, cy, cz), mat("branco", 0.35), escala=(1, 1, 1))
+    for i in range(3):
+        th = math.radians(90 + i * 120)
+        bx, bz = 0.3 * math.cos(th), 0.3 * math.sin(th)
+        caixa((0.42, 0.03, 0.15), (cx + bx * math.cos(-eixo), cy + bx * math.sin(-eixo), cz + bz),
+              mat("azul", 0.35), 0.03, rot=(0, -th, math.radians(45)))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.55, minor_radius=0.015, location=(cx, cy, cz),
+                                     rotation=(math.radians(90), 0, math.radians(45)))
+    acabamento(bpy.context.object, mat("cinza", 0.4))
+    # LED piscando + ESP32
+    cilindro(0.025, 0.55, (-0.7, -0.35, B + 0.28), mat("escuro", 0.4))
+    caixa((0.2, 0.12, 0.12), (-0.7, -0.35, B + 0.6), mat("escuro", 0.4), 0.02)
+    esfera(0.06, (-0.62, -0.43, B + 0.6), mat("morno", 0.3, 8.0))
+    caixa((0.34, 0.2, 0.04), (-0.55, 0.1, B + 0.02), mat("verde_escuro", 0.4), 0.01)
+    caixa((0.1, 0.08, 0.03), (-0.55, 0.1, B + 0.06), mat("metal", 0.3), 0.005)
+    renderizar("estroboscopio")
+
+
+def cena_aliasing():
+    base_redonda()
+    rz = math.radians(45)
+    c, s_ = math.cos(rz), math.sin(rz)
+    caixa((1.5, 0.08, 0.95), (0, 0.15, B + 0.75), mat("escuro", 0.3), 0.04, rot=(0, 0, rz))
+    caixa((0.12, 0.12, 0.3), (0, 0.15, B + 0.15), mat("cinza", 0.5), 0.02)
+
+    def ponto(u, v, r, m):
+        x, y = u, -0.06
+        esfera(r, (x * c - y * s_, 0.15 + x * s_ + y * c, B + 0.75 + v), m)
+
+    f, n = 7, 8  # sinal rápido (7 ciclos) amostrado 8 vezes -> parece 1 ciclo
+    for k in range(141):
+        t = k / 140
+        ponto(-0.62 + 1.24 * t, 0.3 * math.sin(2 * math.pi * f * t), 0.012, mat("frio", 0.3, 2.0))
+    for k in range(60):
+        t = k / 59
+        ponto(-0.62 + 1.24 * t, -0.3 * math.sin(2 * math.pi * t), 0.009, mat("morno", 0.3, 1.5))
+    for k in range(n + 1):
+        t = k / n
+        ponto(-0.62 + 1.24 * t, 0.3 * math.sin(2 * math.pi * f * t), 0.04, mat("vermelho", 0.3, 3.0))
+    caixa((0.3, 0.18, 0.04), (0.7, -0.6, B + 0.02), mat("verde_escuro", 0.4), 0.01)
+    renderizar("aliasing")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -1044,6 +1094,8 @@ CENAS = {
     "internet": cena_internet,
     "holografia": cena_holografia,
     "camera": cena_camera,
+    "estroboscopio": cena_estroboscopio,
+    "aliasing": cena_aliasing,
     **ICONES,
 }
 
