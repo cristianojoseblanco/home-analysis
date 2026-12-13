@@ -961,13 +961,15 @@ const fmtDuracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} 
 
 async function telaBanho() {
   const admin = ehAdmin();
-  const [chuveiros, banhosHoje, filaHoje] = await Promise.all([
+  const [chuveiros, banhosHoje, filaHoje, minutosBanho] = await Promise.all([
     sb.from('chuveiros').select('id, nome, ordem').eq('casa_id', S.casaId).order('ordem').then(ok),
-    sb.from('banhos').select('id, chuveiro_id, ligado_por, ligado_em, desligado_em').eq('casa_id', S.casaId)
+    sb.from('banhos').select('*').eq('casa_id', S.casaId)
       .or(`desligado_em.is.null,ligado_em.gte.${inicioDoDia()}`).order('ligado_em', { ascending: false }).limit(40).then(ok),
-    sb.from('fila_banho').select('id, user_id, entrou_em, saiu_em, motivo_saida, removido_por').eq('casa_id', S.casaId)
+    sb.from('fila_banho').select('*').eq('casa_id', S.casaId)
       .or(`saiu_em.is.null,entrou_em.gte.${inicioDoDia()}`).order('entrou_em').limit(60)
       .then((r) => (r.error ? [] : r.data || [])),  // sem o SQL 009, segue sem fila
+    sb.from('casas').select('minutos_banho').eq('id', S.casaId).maybeSingle()
+      .then((r) => (r.error ? null : r.data?.minutos_banho ?? null)),  // sem o SQL 010, sem contagem
   ]);
   const seisHoras = Date.now() - 6 * 3600 * 1000;
   const fila = filaHoje.filter((f) => !f.saiu_em && new Date(f.entrou_em).getTime() > seisHoras);
@@ -1000,8 +1002,8 @@ async function telaBanho() {
     toast(`${c.nome}: ligado.`);
     render();
   };
-  const entrarFila = async () => {
-    ok(await sb.rpc('entrar_fila_banho', { p_casa: S.casaId }));
+  const entrarFila = async (c) => {
+    ok(await sb.rpc('entrar_fila_banho', minutosBanho ? { p_casa: S.casaId, p_chuveiro: c.id } : { p_casa: S.casaId }));
     toast('Você entrou na fila.');
     render();
   };
@@ -1013,6 +1015,20 @@ async function telaBanho() {
     render();
   };
 
+  // Contagem regressiva: o banco encerra o banho quando o tempo acaba.
+  const contagemBanho = (b) => {
+    if (!minutosBanho) return null;
+    const passou = (Date.now() - new Date(b.ligado_em).getTime()) / 60000;
+    const resta = Math.max(0, Math.ceil(minutosBanho - passou));
+    const frac = Math.min(1, passou / minutosBanho);
+    const proximo = fila[0] ? `depois é a vez de ${nome(fila[0].user_id)}` : 'depois fica tudo livre';
+    return el('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+      el('div', { style: 'height:8px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden' },
+        el('div', { style: `height:100%;width:${(frac * 100).toFixed(1)}%;background:${resta <= 5 ? 'var(--vermelho)' : 'var(--destaque)'};border-radius:99px` })),
+      el('span', { style: 'font-size:13px;color:#E4DFE8' },
+        resta > 0 ? `Encerra sozinho em ${fmtDuracao(resta)} · ${proximo}` : `Encerrando agora · ${proximo}`));
+  };
+
   const destaque = atual
     ? el('section', { class: 'card-sos', style: 'align-items:stretch;gap:12px;padding:20px' },
       el('div', { style: 'display:flex;align-items:center;gap:14px' },
@@ -1021,6 +1037,7 @@ async function telaBanho() {
           el('span', { style: 'font-size:12px;color:var(--suave-claro)' }, 'EM USO AGORA'),
           el('span', { class: 'sora', style: 'font-size:20px;font-weight:700' }, nomeChuveiro(atual.chuveiro_id)),
           el('span', { style: 'font-size:13px;color:#E4DFE8' }, `${nome(atual.ligado_por)} · há ${fmtDuracao(minutosDesde(atual.ligado_em))}`))),
+      contagemBanho(atual),
       el('button', { type: 'button', class: 'botao', onclick: () => desligar(atual).catch(() => {}) }, 'Desligar'))
     : el('section', { class: 'card', style: 'flex-direction:row;align-items:center;gap:14px;background:var(--verde-fundo)' },
       img3d('chuveiro', 64),
@@ -1043,7 +1060,7 @@ async function telaBanho() {
         : outroLigado
           ? (minhaVez >= 0
             ? el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', disabled: true }, `Na fila · ${minhaVez + 1}º`)
-            : el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', onclick: () => entrarFila().catch(() => {}) }, 'Entrar na fila'))
+            : el('button', { type: 'button', class: 'botao contorno', style: 'min-width:120px', onclick: () => entrarFila(c).catch(() => {}) }, 'Entrar na fila'))
           : el('button', { type: 'button', class: 'botao', style: 'min-width:120px', onclick: () => ligar(c).catch(() => {}) }, 'Ligar'));
   });
 
@@ -1054,7 +1071,7 @@ async function telaBanho() {
         el('span', { class: 'sora', style: 'font-weight:700;width:26px;color:var(--destaque)' }, `${i + 1}º`),
         el('span', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:2px' },
           el('span', {}, f.user_id === uid() ? `${nome(f.user_id)} (você)` : nome(f.user_id)),
-          el('span', { class: 'mini' }, `na fila desde ${hora(f.entrou_em)}`)),
+          el('span', { class: 'mini' }, `na fila desde ${hora(f.entrou_em)}${f.chuveiro_id ? ` · ${nomeChuveiro(f.chuveiro_id)}` : ''}`)),
         el('button', { type: 'button', class: 'botao contorno', style: 'min-height:36px;padding:6px 14px;font-size:13px', onclick: () => tirarDaFila(f).catch(() => {}) },
           f.user_id === uid() ? 'Sair' : 'Tirar'))))]
     : null;
@@ -1071,7 +1088,7 @@ async function telaBanho() {
           const min = Math.max(1, Math.round((new Date(b.desligado_em) - new Date(b.ligado_em)) / 60000));
           return el('div', { class: 'registro' },
             el('span', { class: 'ponto', style: 'background:var(--azul)', 'aria-hidden': 'true' }),
-            el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(b.ligado_por)), el('span', { class: 'texto-suave' }, `${nomeChuveiro(b.chuveiro_id)} · ${fmtDuracao(min)}`)),
+            el('div', { class: 'meio' }, el('span', { class: 'quem' }, nome(b.ligado_por)), el('span', { class: 'texto-suave' }, `${nomeChuveiro(b.chuveiro_id)} · ${fmtDuracao(min)}${b.encerrado_por_tempo ? ' · tempo esgotado' : ''}`)),
             el('span', { class: 'hora' }, `${hora(b.ligado_em)}–${hora(b.desligado_em)}`));
         })
         : el('p', { class: 'texto-suave', style: 'margin:0' }, 'Nenhum banho registrado hoje.'),
