@@ -56,6 +56,12 @@ PARAMS = {
         "cinza": "#8A8590",
         "cobre": "#B87333",
         "laser": "#FF3B30",
+        "frio": "#5B8FD6",
+        "morno": "#F2C14E",
+        "quente": "#E0533A",
+        "hibisco": "#B0234E",
+        "rosa_ph": "#E77FB0",
+        "roxo_ph": "#6A3D9A",
     },
     # fonte do texto "SOS" (se não existir, usa a fonte padrão do Blender)
     "fonte_sos": "",
@@ -838,6 +844,149 @@ def cena_levitacao():
     renderizar("levitacao")
 
 
+def cena_mapa_temperatura():
+    base_redonda()
+    cores = [["frio", "morno", "quente"], ["morno", "quente", "morno"], ["frio", "frio", "morno"]]
+    for i in range(3):
+        for j in range(3):
+            caixa((0.44, 0.44, 0.04), (-0.46 + j * 0.46, -0.46 + i * 0.46, B + 0.02), mat(cores[i][j], 0.6), 0.01)
+    parede = mat("creme", 0.5)
+    caixa((1.42, 0.05, 0.3), (0, 0.71, B + 0.15), parede, 0.01)
+    caixa((0.05, 1.42, 0.3), (-0.71, 0, B + 0.15), parede, 0.01)
+    caixa((0.05, 0.9, 0.3), (0.0, 0.25, B + 0.15), parede, 0.01)
+    caixa((0.6, 0.05, 0.3), (-0.4, -0.2, B + 0.15), parede, 0.01)
+    for (x, y) in [(-0.46, 0.46), (0.46, 0.0), (-0.46, -0.46), (0.46, -0.46)]:
+        cilindro(0.025, 0.25, (x, y, B + 0.17), mat("metal", 0.3))
+        esfera(0.04, (x, y, B + 0.3), mat("escuro", 0.4))
+    renderizar("mapa_temperatura")
+
+
+def cena_kalman():
+    base_redonda()
+    caixa((0.6, 0.4, 0.08), (0, 0, B + 0.04), mat("madeira"), 0.02)
+    cilindro(0.04, 0.5, (0, 0, B + 0.3), mat("metal", 0.3))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.03, location=(0, 0, B + 0.85), rotation=(math.radians(90), 0, math.radians(30)))
+    acabamento(bpy.context.object, mat("terracota", 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.36, minor_radius=0.03, location=(0, 0, B + 0.85), rotation=(math.radians(20), math.radians(90), 0))
+    acabamento(bpy.context.object, mat("dourado", 0.35))
+    caixa((0.3, 0.22, 0.03), (0, 0, B + 0.85), mat("azul", 0.4), 0.005, rot=(math.radians(15), math.radians(-20), 0))
+    caixa((0.08, 0.08, 0.02), (0, 0, B + 0.87), mat("escuro", 0.4), 0.003, rot=(math.radians(15), math.radians(-20), 0))
+    renderizar("kalman")
+
+
+def cena_faraday():
+    base_redonda()
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, B + 0.5))
+    gaiola = bpy.context.object
+    gaiola.scale = (1, 1, 1)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.subdivide(number_cuts=5)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    w = gaiola.modifiers.new("arame", "WIREFRAME")
+    w.thickness = 0.02
+    acabamento(gaiola, mat("metal", 0.3), suave=False)
+    gaiola.data.materials[0].node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.8
+    caixa((0.3, 0.2, 0.06), (0, 0, B + 0.2), mat("verde_escuro", 0.4), 0.01)
+    esfera(0.025, (0.1, -0.1, B + 0.24), mat("verde_claro", 0.3, 2.0))
+    for k, r in enumerate([0.3, 0.48]):
+        pts = [(r * math.cos(math.radians(45 + 90 * j / 20)), r * math.sin(math.radians(45 + 90 * j / 20))) for j in range(21)]
+        pts += [((r + 0.06) * math.cos(math.radians(45 + 90 * j / 20)), (r + 0.06) * math.sin(math.radians(45 + 90 * j / 20))) for j in range(20, -1, -1)]
+        poligono([(x - 1.0, z + 0.7) for x, z in pts], 0.04, (0, 0, 0), mat("pessego", 0.4), rot_z=45, bevel=0.01)
+    renderizar("faraday")
+
+
+def cena_ph():
+    base_redonda()
+    vidro_cores = ["hibisco", "rosa_ph", "roxo_ph"]
+    for i, c in enumerate(vidro_cores):
+        x = -0.55 + i * 0.55
+        liquido = mat(c, 0.15)
+        cilindro(0.2, 0.42, (x, 0, B + 0.21), liquido, bevel=0.02)
+        cilindro(0.215, 0.5, (x, 0, B + 0.25), mat("branco", 0.05), bevel=0.02).hide_render = True
+        cilindro(0.21, 0.03, (x, 0, B + 0.48), mat("branco", 0.3), bevel=0.005)
+    # flor de hibisco
+    for k in range(5):
+        a = math.radians(k * 72)
+        folha((0.55 + 0.12 * math.cos(a), -0.6 + 0.12 * math.sin(a), B + 0.05), 0.13, 0.09, a, 0, mat("hibisco", 0.5))
+    esfera(0.04, (0.55, -0.6, B + 0.08), mat("dourado", 0.4))
+    renderizar("ph")
+
+
+def cena_microscopio():
+    base_redonda()
+    escuro = mat("escuro", 0.4)
+    branco = mat("branco", 0.35)
+    caixa((0.6, 0.45, 0.1), (0, 0.05, B + 0.05), branco, 0.04)
+    caixa((0.12, 0.14, 0.8), (0, 0.22, B + 0.5), branco, 0.04, rot=(math.radians(-12), 0, 0))
+    caixa((0.45, 0.4, 0.04), (0, -0.05, B + 0.42), escuro, 0.01)
+    cilindro(0.08, 0.45, (0, -0.02, B + 0.9), branco, rot=(math.radians(20), 0, 0))
+    cilindro(0.05, 0.2, (0, 0.06, B + 1.15), escuro, rot=(math.radians(20), 0, 0))
+    cilindro(0.04, 0.15, (0, -0.1, B + 0.6), mat("metal", 0.3))
+    folha((0.0, -0.05, B + 0.45), 0.16, 0.08, math.radians(30), 0, mat("verde", 0.5))
+    for k in range(3):
+        cilindro(0.06, 0.04, (0.2, 0.12 + k * 0.0, B + 0.55 + k * 0.08), mat("metal", 0.3), rot=(0, math.radians(90), 0))
+    renderizar("microscopio")
+
+
+def cena_pilha_planta():
+    base_redonda()
+    cilindro(0.38, 0.45, (-0.25, 0.1, B + 0.225), mat("terracota", 0.7))
+    cilindro(0.36, 0.02, (-0.25, 0.1, B + 0.45), mat("terra", 0.9))
+    esfera(0.26, (-0.25, 0.1, B + 0.72), mat("verde"), (1, 1, 0.9))
+    cilindro(0.03, 0.4, (-0.4, -0.05, B + 0.5), mat("escuro", 0.6))
+    cilindro(0.03, 0.4, (-0.1, -0.1, B + 0.5), mat("metal", 0.3))
+    caixa((0.35, 0.2, 0.5), (0.65, -0.35, B + 0.25), mat("dourado", 0.4), 0.03)
+    caixa((0.26, 0.02, 0.16), (0.65, -0.455, B + 0.36), mat("verde_claro", 0.3, 0.8), 0.0)
+    caixa((0.75, 0.02, 0.02), (0.25, -0.25, B + 0.55), mat("vermelho", 0.4), 0.0, rot=(0, 0, math.radians(-15)))
+    caixa((0.7, 0.02, 0.02), (0.3, -0.3, B + 0.5), mat("escuro", 0.4), 0.0, rot=(0, 0, math.radians(-25)))
+    renderizar("pilha_planta")
+
+
+def cena_nfc():
+    base_redonda()
+    caixa((0.5, 0.95, 0.05), (0.2, 0.05, B + 0.06), mat("escuro", 0.3), 0.04, rot=(0, 0, math.radians(-20)))
+    caixa((0.44, 0.86, 0.01), (0.2, 0.05, B + 0.09), mat("azul", 0.2, 0.6), 0.0, rot=(0, 0, math.radians(-20)))
+    for (x, y, c) in [(-0.6, -0.3, "terracota"), (-0.55, 0.35, "verde"), (-0.2, -0.65, "lavanda")]:
+        cilindro(0.2, 0.025, (x, y, B + 0.02), mat("branco", 0.4), bevel=0.01)
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.015, location=(x, y, B + 0.04))
+        acabamento(bpy.context.object, mat(c, 0.4))
+    for k, r in enumerate([0.12, 0.22]):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.012, location=(0.2, 0.05, B + 0.25 + k * 0.12))
+        acabamento(bpy.context.object, mat("pessego", 0.3, 1.0))
+    renderizar("nfc")
+
+
+def cena_internet():
+    base_redonda()
+    globo = mat("azul", 0.4)
+    esfera(0.42, (-0.25, 0.2, B + 0.6), globo)
+    for ang in (0, 60, 120):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.43, minor_radius=0.012, location=(-0.25, 0.2, B + 0.6), rotation=(math.radians(90), 0, math.radians(ang)))
+        acabamento(bpy.context.object, mat("branco", 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.43, minor_radius=0.012, location=(-0.25, 0.2, B + 0.6))
+    acabamento(bpy.context.object, mat("branco", 0.4))
+    for i, h in enumerate([0.25, 0.45, 0.35, 0.6]):
+        caixa((0.1, 0.1, h), (0.35 + i * 0.14, -0.45, B + h / 2), mat("verde" if i != 2 else "quente", 0.4), 0.01)
+    caixa((0.55, 0.35, 0.1), (0.55, 0.3, B + 0.05), mat("branco", 0.4), 0.03)
+    renderizar("internet")
+
+
+def cena_holografia():
+    base_redonda()
+    caixa((0.35, 0.16, 0.14), (-0.85, -0.2, B + 0.3), mat("escuro", 0.4), 0.03)
+    cilindro(0.012, 0.75, (-0.32, -0.2, B + 0.3), mat("laser", 0.3, 6.0), rot=(0, math.radians(90), 0), bevel=0.0)
+    caixa((0.05, 0.6, 0.6), (0.1, -0.1, B + 0.45), mat("lavanda", 0.1, 1.2), 0.01)
+    fantasma = mat("pessego", 0.2, 1.5)
+    bpy.ops.mesh.primitive_cube_add(size=0.35, location=(0.55, 0.1, B + 0.75), rotation=(math.radians(30), math.radians(20), math.radians(40)))
+    o = bpy.context.object
+    w = o.modifiers.new("arame", "WIREFRAME")
+    w.thickness = 0.02
+    acabamento(o, fantasma, suave=False)
+    for x in (-0.85, 0.1):
+        cilindro(0.04, 0.15, (x, -0.2, B + 0.08), mat("metal", 0.3))
+    renderizar("holografia")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -868,6 +1017,15 @@ CENAS = {
     "sdr": cena_sdr,
     "quantica": cena_quantica,
     "levitacao": cena_levitacao,
+    "mapa_temperatura": cena_mapa_temperatura,
+    "kalman": cena_kalman,
+    "faraday": cena_faraday,
+    "ph": cena_ph,
+    "microscopio": cena_microscopio,
+    "pilha_planta": cena_pilha_planta,
+    "nfc": cena_nfc,
+    "internet": cena_internet,
+    "holografia": cena_holografia,
     **ICONES,
 }
 

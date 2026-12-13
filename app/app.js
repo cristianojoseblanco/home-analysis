@@ -388,6 +388,15 @@ async function telaInicio() {
     { nome: 'Rádio: aviões e satélites', tipo: 'Ciência', img: 'sdr', status: 'Em breve · SDR' },
     { nome: 'Óptica quântica', tipo: 'Ciência', img: 'quantica', status: 'Em breve · laser' },
     { nome: 'Levitação magnética', tipo: 'Ciência', img: 'levitacao', status: 'Em breve · ESP32' },
+    { nome: 'Mapa de temperatura da casa', tipo: 'Ciência', img: 'mapa_temperatura', status: 'Em breve · ESP32' },
+    { nome: 'Filtro de Kalman', tipo: 'Ciência', img: 'kalman', status: 'Em breve · ESP32' },
+    { nome: 'Gaiola de Faraday', tipo: 'Ciência', img: 'faraday', status: 'Em breve · ESP32' },
+    { nome: 'Indicador de pH natural', tipo: 'Ciência', img: 'ph', status: 'Em breve' },
+    { nome: 'Holografia', tipo: 'Ciência', img: 'holografia', status: 'Em breve · laser' },
+    { nome: 'Microscopia de folhas', tipo: 'Plantas', img: 'microscopio', status: 'Em breve' },
+    { nome: 'Pilha de planta', tipo: 'Plantas', img: 'pilha_planta', status: 'Em breve' },
+    { nome: 'Etiquetas NFC de tarefas', tipo: 'Casa', img: 'nfc', status: 'Em breve · NFC' },
+    { nome: 'Monitor da internet', tipo: 'Casa', img: 'internet', status: 'Em breve · ESP32' },
   ].map((p) => ({ ...p, estado: p.estado || (p.rota ? 'ativo' : 'em_breve') }));
   const tipos = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
   const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['em_breve', 'Em breve'], ['parado', 'Parados']];
