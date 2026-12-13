@@ -1054,6 +1054,161 @@ def cena_aliasing():
     renderizar("aliasing")
 
 
+# Ponto num plano virado para a câmera (giro de 45° em Z): u = lado, v = altura, d = à frente
+def no_plano(cx, cy, cz, u, v, d=0.0):
+    c = s_ = math.sqrt(0.5)
+    y = -d
+    return (cx + u * c - y * s_, cy + u * s_ + y * c, cz + v)
+
+
+FRENTE = (math.radians(90), 0, math.radians(45))  # eixo apontando para a câmera
+
+
+def cena_meteor():
+    base_redonda()
+    # satélite no alto
+    caixa((0.28, 0.28, 0.38), (0.15, 0.25, B + 1.25), mat("dourado", 0.35), 0.03)
+    for lado in (-1, 1):
+        caixa((0.55, 0.04, 0.26), no_plano(0.15, 0.25, B + 1.25, lado * 0.5, 0), mat("azul", 0.25), 0.01, rot=(0, 0, math.radians(45)))
+    cilindro(0.015, 0.3, (0.15, 0.25, B + 0.95), mat("metal", 0.3))
+    # antena cruzada no chão
+    cilindro(0.025, 0.6, (-0.6, -0.3, B + 0.3), mat("escuro", 0.4))
+    for ang in (0, 90):
+        cilindro(0.015, 0.5, (-0.6, -0.3, B + 0.62), mat("metal", 0.3), rot=(math.radians(90), 0, math.radians(ang + 45)))
+    # foto das nuvens
+    caixa((0.55, 0.04, 0.4), (0.6, -0.55, B + 0.25), mat("escuro", 0.4), 0.02, rot=(0, 0, math.radians(45)))
+    for i in range(5):
+        caixa((0.45 - (i % 2) * 0.15, 0.01, 0.04), no_plano(0.6, -0.55, B + 0.1 + i * 0.07, 0, 0, 0.03), mat("branco", 0.6, 1.5), 0.0, rot=(0, 0, math.radians(45)))
+    renderizar("meteor")
+
+
+def cena_radiossonda():
+    base_redonda()
+    esfera(0.42, (0.05, 0.15, B + 1.25), mat("branco", 0.3), escala=(1, 1, 1.12))
+    cilindro(0.006, 0.6, (0.05, 0.15, B + 0.55), mat("escuro", 0.5), bevel=0.0)
+    cone(0.18, 0.02, 0.1, (0.05, 0.15, B + 0.28), mat("quente", 0.5))
+    caixa((0.14, 0.1, 0.18), (0.05, 0.15, B + 0.14), mat("branco", 0.5), 0.02)
+    caixa((0.15, 0.11, 0.04), (0.05, 0.15, B + 0.16), mat("quente", 0.5), 0.01)
+    # receptor no chão
+    caixa((0.3, 0.2, 0.08), (-0.65, -0.45, B + 0.04), mat("escuro", 0.4), 0.02)
+    cilindro(0.012, 0.45, (-0.72, -0.45, B + 0.3), mat("metal", 0.3))
+    renderizar("radiossonda")
+
+
+def cena_vlf():
+    base_redonda()
+    for x, y in ((-0.85, 0.35), (0.85, 0.35)):
+        cilindro(0.03, 0.9, (x, y, B + 0.45), mat("madeira_escura", 0.6))
+    cilindro(0.008, 1.7, (0, 0.35, B + 0.88), mat("cobre", 0.3), rot=(0, math.radians(90), 0), bevel=0.0)
+    raio = [(-0.05, 0.6), (0.12, 0.6), (0.02, 0.32), (0.14, 0.32), (-0.1, -0.05), (-0.01, 0.24), (-0.13, 0.24)]
+    poligono(raio, 0.06, (0.35, -0.1, B + 0.75), mat("morno", 0.3, 5.0))
+    caixa((0.3, 0.2, 0.12), (-0.45, -0.45, B + 0.06), mat("escuro", 0.4), 0.02)
+    cilindro(0.05, 0.03, no_plano(-0.45, -0.45, B + 0.08, 0.06, 0, 0.1), mat("metal", 0.3), rot=FRENTE)
+    renderizar("vlf")
+
+
+def cena_jove():
+    base_redonda()
+    esfera(0.45, (0.35, 0.45, B + 1.05), mat("pessego", 0.5))
+    for dz, m in ((0.24, "terracota"), (0.1, "creme_escuro"), (-0.04, "terracota"), (-0.16, "creme_escuro"), (-0.28, "terracota")):
+        r = math.sqrt(max(0.45 ** 2 - dz ** 2, 0.01)) - 0.008
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.012, location=(0.35, 0.45, B + 1.05 + dz))
+        acabamento(bpy.context.object, mat(m, 0.5))
+    # antena dipolo
+    for x in (-0.75, 0.05):
+        cilindro(0.025, 0.55, (x, -0.35, B + 0.28), mat("madeira_escura", 0.6))
+    cilindro(0.012, 1.0, (-0.35, -0.35, B + 0.56), mat("metal", 0.3), rot=(0, math.radians(90), 0), bevel=0.0)
+    caixa((0.07, 0.07, 0.05), (-0.35, -0.35, B + 0.56), mat("escuro", 0.4), 0.01)
+    renderizar("jove")
+
+
+def cena_hall():
+    base_redonda()
+    vermelho, ponta = mat("vermelho", 0.4), mat("metal", 0.3)
+    caixa((0.7, 0.2, 0.16), (0, 0.2, B + 0.08), vermelho, 0.03)
+    for x in (-0.27, 0.27):
+        caixa((0.16, 0.2, 0.55), (x, 0.2, B + 0.43), vermelho, 0.03)
+        caixa((0.16, 0.2, 0.12), (x, 0.2, B + 0.76), ponta, 0.02)
+    caixa((0.08, 0.04, 0.1), (0, 0.2, B + 0.75), mat("escuro", 0.3), 0.005)
+    for i in range(3):
+        cilindro(0.006, 0.35, (-0.02 + i * 0.02, 0.2, B + 0.53), mat("metal", 0.3), bevel=0.0)
+    caixa((0.4, 0.25, 0.04), (0.45, -0.5, B + 0.02), mat("verde_escuro", 0.4), 0.01)
+    for i in range(5):
+        caixa((0.05, 0.05, 0.03 + i * 0.03), (0.32 + i * 0.065, -0.5, B + 0.05 + (0.03 + i * 0.03) / 2), mat("frio", 0.3, 2.0), 0.005)
+    renderizar("hall")
+
+
+def cena_zener():
+    base_redonda()
+    cilindro(0.16, 0.6, (-0.3, -0.1, B + 0.3), mat("escuro", 0.3), rot=(0, math.radians(90), math.radians(45)))
+    cilindro(0.165, 0.08, no_plano(-0.3, -0.1, B + 0.3, 0.2, 0), mat("metal", 0.3), rot=(0, math.radians(90), math.radians(45)))
+    for lado in (-1, 1):
+        cilindro(0.02, 0.4, no_plano(-0.3, -0.1, B + 0.3, lado * 0.48, 0), mat("metal", 0.3), rot=(0, math.radians(90), math.radians(45)), bevel=0.0)
+    # tela com sorteio aleatório
+    caixa((0.7, 0.06, 0.55), (0.45, 0.45, B + 0.55), mat("escuro", 0.3), 0.03, rot=(0, 0, math.radians(45)))
+    rnd = [0.3, 0.7, 0.2, 0.9, 0.5, 0.15, 0.8, 0.4, 0.6, 0.25]
+    for i, h in enumerate(rnd):
+        caixa((0.04, 0.02, 0.35 * h), no_plano(0.45, 0.45, B + 0.36 + 0.35 * h / 2, -0.28 + i * 0.062, 0, 0.04), mat("laser" if i % 3 else "morno", 0.3, 3.0), 0.0, rot=(0, 0, math.radians(45)))
+    renderizar("zener")
+
+
+def cena_muons():
+    base_redonda()
+    for z in (0.2, 0.7):
+        caixa((0.9, 0.6, 0.1), (0, 0.1, B + z), mat("escuro", 0.4), 0.02)
+        caixa((0.92, 0.62, 0.02), (0, 0.1, B + z + 0.06), mat("lavanda", 0.3, 0.6), 0.01)
+    for x, y in ((-0.4, -0.2), (0.4, -0.2), (-0.4, 0.4), (0.4, 0.4)):
+        cilindro(0.025, 0.5, (x, y, B + 0.45), mat("metal", 0.3))
+    cilindro(0.012, 1.9, (0.1, 0.05, B + 0.95), mat("laser", 0.3, 6.0), rot=(math.radians(12), math.radians(8), 0), bevel=0.0)
+    esfera(0.05, (0.1, 0.07, B + 0.76), mat("morno", 0.3, 8.0))
+    esfera(0.05, (0.07, 0.11, B + 0.26), mat("morno", 0.3, 8.0))
+    renderizar("muons")
+
+
+def cena_stirling():
+    base_redonda()
+    caixa((0.9, 0.5, 0.06), (0, 0, B + 0.03), mat("madeira", 0.6), 0.02)
+    for x in (-0.4, 0.4):
+        cilindro(0.03, 0.3, (x, 0.15, B + 0.21), mat("metal", 0.3))
+    cilindro(0.22, 0.2, (-0.15, 0, B + 0.42), mat("metal", 0.25))
+    cilindro(0.23, 0.03, (-0.15, 0, B + 0.53), mat("cinza", 0.4))
+    cilindro(0.07, 0.35, (-0.15, 0, B + 0.72), mat("dourado", 0.3))
+    cilindro(0.3, 0.05, no_plano(0.3, 0.1, B + 0.75, 0, 0), mat("vermelho", 0.35), rot=FRENTE)
+    cilindro(0.06, 0.06, no_plano(0.3, 0.1, B + 0.75, 0, 0, 0.04), mat("metal", 0.3), rot=FRENTE)
+    cilindro(0.015, 0.45, (0.08, 0.05, B + 0.82), mat("metal", 0.3), rot=(0, math.radians(70), math.radians(20)))
+    cone(0.06, 0.0, 0.16, (-0.15, 0, B + 0.2), mat("morno", 0.3, 8.0))
+    cilindro(0.08, 0.06, (-0.15, 0, B + 0.09), mat("frio", 0.4))
+    renderizar("stirling")
+
+
+def cena_quadro():
+    base_redonda()
+    cx, cy, cz = 0.05, 0.25, B + 0.75
+    caixa((0.9, 0.22, 1.2), (cx, cy, cz), mat("cinza", 0.5), 0.03, rot=(0, 0, math.radians(45)))
+    caixa((0.8, 0.02, 1.1), no_plano(cx, cy, cz, 0, 0, 0.11), mat("branco", 0.5), 0.01, rot=(0, 0, math.radians(45)))
+    for linha, v in enumerate((0.3, 0.02)):
+        for i in range(6):
+            caixa((0.09, 0.08, 0.18), no_plano(cx, cy, cz, -0.3 + i * 0.12, v, 0.15), mat("escuro" if (i + linha) % 4 else "verde", 0.4), 0.01, rot=(0, 0, math.radians(45)))
+    caixa((0.42, 0.03, 0.24), no_plano(cx, cy, cz, 0, -0.32, 0.13), mat("verde_escuro", 0.4), 0.01, rot=(0, 0, math.radians(45)))
+    caixa((0.12, 0.03, 0.1), no_plano(cx, cy, cz, -0.05, -0.32, 0.15), mat("metal", 0.3), 0.005, rot=(0, 0, math.radians(45)))
+    esfera(0.025, no_plano(cx, cy, cz, 0.14, -0.26, 0.15), mat("frio", 0.3, 6.0))
+    renderizar("quadro")
+
+
+def cena_acustico():
+    base_redonda()
+    cx, cy, cz = -0.05, 0.3, B + 0.7
+    caixa((1.3, 0.1, 1.1), (cx, cy, cz), mat("creme", 0.6), 0.02, rot=(0, 0, math.radians(45)))
+    espuma = mat("frio", 0.9)
+    for i in range(5):
+        for j in range(4):
+            cone(0.13, 0.0, 0.14, no_plano(cx, cy, cz, -0.48 + i * 0.24, -0.36 + j * 0.24, 0.12), espuma, vertices=4, rot=FRENTE)
+    caixa((0.18, 0.08, 0.3), (0.7, -0.55, B + 0.15), mat("escuro", 0.4), 0.03)
+    for k, m in enumerate(("verde", "verde", "morno")):
+        caixa((0.1, 0.02, 0.04), (0.7 + 0.03, -0.6, B + 0.12 + k * 0.06), mat(m, 0.3, 3.0), 0.0)
+    renderizar("acustico")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -1096,6 +1251,16 @@ CENAS = {
     "camera": cena_camera,
     "estroboscopio": cena_estroboscopio,
     "aliasing": cena_aliasing,
+    "meteor": cena_meteor,
+    "radiossonda": cena_radiossonda,
+    "vlf": cena_vlf,
+    "jove": cena_jove,
+    "hall": cena_hall,
+    "zener": cena_zener,
+    "muons": cena_muons,
+    "stirling": cena_stirling,
+    "quadro": cena_quadro,
+    "acustico": cena_acustico,
     **ICONES,
 }
 

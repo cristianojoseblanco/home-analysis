@@ -1,7 +1,7 @@
 // Service worker simples: guarda os arquivos do app para abrir rápido.
 // Sempre tenta a rede primeiro (para pegar atualizações) e usa o cache
 // só se estiver sem internet. Dados do Supabase nunca são guardados aqui.
-const CACHE = 'home-analysis-v15';
+const CACHE = 'home-analysis-v16';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'img/sos.webp'];
 
