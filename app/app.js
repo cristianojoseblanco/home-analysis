@@ -85,6 +85,54 @@ function inicioDoDia() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.
 function ir(rota) { if (location.hash === rota) render(); else location.hash = rota; }
 
 // ---------------------------------------------------------------------
+// Catálogo de projetos (nome e imagem). Estado e quem vê ficam no banco
+// (tabela projetos): cards novos aqui entram "em breve" quando o dono
+// abre o app. automacao: true = ESP32/automação, só o dono libera.
+// ---------------------------------------------------------------------
+const CATALOGO = [
+  { chave: 'fora', nome: 'Fora de casa', tipo: 'Segurança', img: 'porta', rota: '#/fora' },
+  { chave: 'quarto', nome: 'Quarto da Evelyn', tipo: 'Bem-estar', img: 'quarto', rota: '#/quarto' },
+  { chave: 'encomendas', nome: 'Encomendas', tipo: 'Casa', img: 'encomenda', rota: '#/encomendas' },
+  { chave: 'banho', nome: 'Banho', tipo: 'Casa', img: 'chuveiro', rota: '#/banho' },
+  { chave: 'cacto', nome: 'Cacto', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'erva_baleeira', nome: 'Erva-baleeira', tipo: 'Plantas', img: 'erva_baleeira', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'babosa', nome: 'Babosa (aloe vera)', tipo: 'Plantas', img: 'babosa', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'maquina', nome: 'Máquina de lavar', tipo: 'Casa', img: 'maquina', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'botijao', nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'remedios', nome: 'Armário de remédios', tipo: 'Bem-estar', img: 'remedios', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'porta_sensor', nome: 'Sensor de porta', tipo: 'Segurança', img: 'porta_sensor', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'camera', nome: 'Câmera do portão', tipo: 'Segurança', img: 'camera', status: 'Em breve · mini PC', automacao: true },
+  { chave: 'chaves', nome: 'Achar chaves e carteira', tipo: 'Casa', img: 'chaves', status: 'Em breve · Bluetooth', automacao: true },
+  { chave: 'tv', nome: 'Controle da TV', tipo: 'Casa', img: 'tv', status: 'Em breve · infravermelho', automacao: true },
+  { chave: 'energia', nome: 'Energia da casa', tipo: 'Casa', img: 'energia', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'wifi', nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'estroboscopio', nome: 'Estroboscópio', tipo: 'Ciência', img: 'estroboscopio', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'aliasing', nome: 'Aliasing no ADC', tipo: 'Ciência', img: 'aliasing', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'estacao', nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'sismografo', nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'rega', nome: 'Rega automática', tipo: 'Plantas', img: 'rega', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'horta', nome: 'Horta medicinal', tipo: 'Plantas', img: 'horta', status: 'Em breve' },
+  { chave: 'agua', nome: 'Qualidade da água', tipo: 'Casa', img: 'agua', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'corredor', nome: 'Luz do corredor', tipo: 'Casa', img: 'corredor', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'despertador_sol', nome: 'Despertador nascer do sol', tipo: 'Bem-estar', img: 'despertador_sol', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'mofo', nome: 'Mofo e umidade', tipo: 'Casa', img: 'mofo', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'sdr', nome: 'Rádio: aviões e satélites', tipo: 'Ciência', img: 'sdr', status: 'Em breve · SDR', automacao: true },
+  { chave: 'quantica', nome: 'Óptica quântica', tipo: 'Ciência', img: 'quantica', status: 'Em breve · laser' },
+  { chave: 'levitacao', nome: 'Levitação magnética', tipo: 'Ciência', img: 'levitacao', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'mapa_temperatura', nome: 'Mapa de temperatura da casa', tipo: 'Ciência', img: 'mapa_temperatura', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'kalman', nome: 'Filtro de Kalman', tipo: 'Ciência', img: 'kalman', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'faraday', nome: 'Gaiola de Faraday', tipo: 'Ciência', img: 'faraday', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'ph', nome: 'Indicador de pH natural', tipo: 'Ciência', img: 'ph', status: 'Em breve' },
+  { chave: 'holografia', nome: 'Holografia', tipo: 'Ciência', img: 'holografia', status: 'Em breve · laser' },
+  { chave: 'microscopio', nome: 'Microscopia de folhas', tipo: 'Plantas', img: 'microscopio', status: 'Em breve' },
+  { chave: 'pilha_planta', nome: 'Pilha de planta', tipo: 'Plantas', img: 'pilha_planta', status: 'Em breve' },
+  { chave: 'nfc', nome: 'Etiquetas NFC de tarefas', tipo: 'Casa', img: 'nfc', status: 'Em breve · NFC', automacao: true },
+  { chave: 'internet', nome: 'Monitor da internet', tipo: 'Casa', img: 'internet', status: 'Em breve · ESP32', automacao: true },
+];
+const ROTA_PROJETO = Object.fromEntries(CATALOGO.filter((p) => p.rota).map((p) => [p.rota, p.chave]));
+const ESTADOS = { ativo: 'Ativo', implementando: 'Implementando', em_breve: 'Em breve', parado: 'Parado' };
+
+// ---------------------------------------------------------------------
 // Supabase e estado
 // ---------------------------------------------------------------------
 const configurado = !SUPABASE_URL.startsWith('COLE_') && !SUPABASE_KEY.startsWith('COLE_');
@@ -102,6 +150,7 @@ const S = {
   destino: '',
   filtro: 'Todos',
   filtroEstado: 'todos',
+  projetos: null,    // chave -> { estado, automacao, liberado_membros } (só os que posso ver)
   checks: {},
   novaEnc: null,
   digitando: false,
@@ -121,7 +170,10 @@ function ok({ data, error }) {
 
 const uid = () => S.sessao?.user?.id;
 const vinculoAtual = () => S.vinculos.find((v) => v.casa_id === S.casaId);
-const ehAdmin = () => vinculoAtual()?.papel === 'admin';
+const ehDono = () => Boolean(uid()) && vinculoAtual()?.casas?.dono_id === uid();
+const ehAdmin = () => ehDono() || vinculoAtual()?.papel === 'admin';
+const papelTexto = (casa, user, papel) => (casa?.dono_id === user ? 'Dono' : papel === 'admin' ? 'Admin' : 'Membro');
+const vePagina = (rota) => !ROTA_PROJETO[rota] || !S.projetos || Boolean(S.projetos[ROTA_PROJETO[rota]]);
 const nome = (id) => S.nomes[id] || 'Alguém';
 
 async function carregarContexto() {
@@ -131,11 +183,12 @@ async function carregarContexto() {
   }
   S.perfil = ok(await sb.from('perfis').select('id, nome').eq('id', uid()).maybeSingle());
   S.vinculos = ok(await sb.from('moradores')
-    .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade )')
+    .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade, dono_id )')
     .eq('user_id', uid()));
   const salvo = localStorage.getItem('ha_casa');
   S.casaId = S.vinculos.some((v) => v.casa_id === salvo) ? salvo : (S.vinculos[0]?.casa_id || null);
   await carregarMoradores();
+  await carregarProjetos();
   assinarTempoReal();
 }
 
@@ -147,10 +200,31 @@ async function carregarMoradores() {
   S.nomes = Object.fromEntries(S.moradores.map((m) => [m.user_id, m.perfis?.nome || 'Morador']));
 }
 
+// Projetos que posso ver nesta casa. O dono registra os cards novos do
+// catálogo. Se a tabela ainda não existir (SQL 008 não aplicado), mostra tudo.
+const sincronizadas = new Set();
+async function carregarProjetos() {
+  if (!S.casaId) { S.projetos = {}; return; }
+  const ler = () => sb.from('projetos').select('chave, estado, automacao, liberado_membros').eq('casa_id', S.casaId);
+  let { data, error } = await ler();
+  if (error) { S.projetos = null; return; }
+  if (ehDono() && !sincronizadas.has(S.casaId)) {
+    sincronizadas.add(S.casaId);
+    const tem = new Set(data.map((p) => p.chave));
+    const mudou = CATALOGO.some((p) => !tem.has(p.chave) || Boolean(p.automacao) !== data.find((d) => d.chave === p.chave).automacao);
+    if (mudou) {
+      const { error: e2 } = await sb.rpc('sincronizar_projetos', { p_casa: S.casaId, p_itens: CATALOGO.map((p) => ({ chave: p.chave, automacao: Boolean(p.automacao), estado: p.rota ? 'ativo' : 'em_breve' })) });
+      if (!e2) ({ data } = await ler());
+    }
+  }
+  S.projetos = Object.fromEntries((data || []).map((p) => [p.chave, p]));
+}
+
 async function trocarCasa(id) {
   S.casaId = id;
   localStorage.setItem('ha_casa', id);
   await carregarMoradores();
+  await carregarProjetos();
   assinarTempoReal();
   render();
 }
@@ -177,6 +251,7 @@ function assinarTempoReal() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chuveiros', filter: filtro }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'projetos', filter: filtro }, async () => { await carregarProjetos(); aoMudar(); })
     .subscribe();
 }
 
@@ -196,7 +271,7 @@ async function render() {
     else {
       const rota = location.hash || '#/inicio';
       const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho, '#/perfil': telaPerfil };
-      tela = await (telas[rota] || telaInicio)();
+      tela = await (vePagina(rota) && telas[rota] || telaInicio)();
     }
   } catch (e) {
     console.error(e);
@@ -361,48 +436,22 @@ async function telaInicio() {
       el('img', { src: 'img/casa.webp', alt: '', width: '480', height: '480', style: 'width:118px;height:118px;flex-shrink:0;margin:-8px -6px -8px 0' }));
   }
 
-  const projetos = [
-    { nome: 'Fora de casa', tipo: 'Segurança', img: 'porta', rota: '#/fora', status: 'Ativo' },
-    { nome: comodos[0]?.nome || 'Quarto da Evelyn', tipo: 'Bem-estar', img: 'quarto', rota: '#/quarto', status: 'Ativo' },
-    { nome: 'Encomendas', tipo: 'Casa', img: 'encomenda', rota: '#/encomendas', status: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo' },
-    { nome: 'Banho', tipo: 'Casa', img: 'chuveiro', rota: '#/banho', status: banhoAtual ? 'Em uso' : 'Livre' },
-    { nome: 'Cacto', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32' },
-    { nome: 'Erva-baleeira', tipo: 'Plantas', img: 'erva_baleeira', status: 'Em breve · ESP32' },
-    { nome: 'Babosa (aloe vera)', tipo: 'Plantas', img: 'babosa', status: 'Em breve · ESP32' },
-    { nome: 'Máquina de lavar', tipo: 'Casa', img: 'maquina', status: 'Em breve · ESP32' },
-    { nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32' },
-    { nome: 'Armário de remédios', tipo: 'Bem-estar', img: 'remedios', status: 'Em breve · ESP32' },
-    { nome: 'Sensor de porta', tipo: 'Segurança', img: 'porta_sensor', status: 'Em breve · ESP32' },
-    { nome: 'Câmera do portão', tipo: 'Segurança', img: 'camera', status: 'Em breve · mini PC' },
-    { nome: 'Achar chaves e carteira', tipo: 'Casa', img: 'chaves', status: 'Em breve · Bluetooth' },
-    { nome: 'Controle da TV', tipo: 'Casa', img: 'tv', status: 'Em breve · infravermelho' },
-    { nome: 'Energia da casa', tipo: 'Casa', img: 'energia', status: 'Em breve · ESP32' },
-    { nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32' },
-    { nome: 'Estroboscópio', tipo: 'Ciência', img: 'estroboscopio', status: 'Em breve · ESP32' },
-    { nome: 'Aliasing no ADC', tipo: 'Ciência', img: 'aliasing', status: 'Em breve · ESP32' },
-    { nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', status: 'Em breve · ESP32' },
-    { nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32' },
-    { nome: 'Rega automática', tipo: 'Plantas', img: 'rega', status: 'Em breve · ESP32' },
-    { nome: 'Horta medicinal', tipo: 'Plantas', img: 'horta', status: 'Em breve' },
-    { nome: 'Qualidade da água', tipo: 'Casa', img: 'agua', status: 'Em breve · ESP32' },
-    { nome: 'Luz do corredor', tipo: 'Casa', img: 'corredor', status: 'Em breve · ESP32' },
-    { nome: 'Despertador nascer do sol', tipo: 'Bem-estar', img: 'despertador_sol', status: 'Em breve · ESP32' },
-    { nome: 'Mofo e umidade', tipo: 'Casa', img: 'mofo', status: 'Em breve · ESP32' },
-    { nome: 'Rádio: aviões e satélites', tipo: 'Ciência', img: 'sdr', status: 'Em breve · SDR' },
-    { nome: 'Óptica quântica', tipo: 'Ciência', img: 'quantica', status: 'Em breve · laser' },
-    { nome: 'Levitação magnética', tipo: 'Ciência', img: 'levitacao', status: 'Em breve · ESP32' },
-    { nome: 'Mapa de temperatura da casa', tipo: 'Ciência', img: 'mapa_temperatura', status: 'Em breve · ESP32' },
-    { nome: 'Filtro de Kalman', tipo: 'Ciência', img: 'kalman', status: 'Em breve · ESP32' },
-    { nome: 'Gaiola de Faraday', tipo: 'Ciência', img: 'faraday', status: 'Em breve · ESP32' },
-    { nome: 'Indicador de pH natural', tipo: 'Ciência', img: 'ph', status: 'Em breve' },
-    { nome: 'Holografia', tipo: 'Ciência', img: 'holografia', status: 'Em breve · laser' },
-    { nome: 'Microscopia de folhas', tipo: 'Plantas', img: 'microscopio', status: 'Em breve' },
-    { nome: 'Pilha de planta', tipo: 'Plantas', img: 'pilha_planta', status: 'Em breve' },
-    { nome: 'Etiquetas NFC de tarefas', tipo: 'Casa', img: 'nfc', status: 'Em breve · NFC' },
-    { nome: 'Monitor da internet', tipo: 'Casa', img: 'internet', status: 'Em breve · ESP32' },
-  ].map((p) => ({ ...p, estado: p.estado || (p.rota ? 'ativo' : 'em_breve') }));
+  const textoAtivo = {
+    quarto: null,
+    encomendas: encPendentes.length ? `${encPendentes.length} a receber` : 'Ativo',
+    banho: banhoAtual ? 'Em uso' : 'Livre',
+  };
+  const projetos = CATALOGO
+    .filter((p) => !S.projetos || S.projetos[p.chave])
+    .map((p) => {
+      const estado = S.projetos ? S.projetos[p.chave].estado : (p.rota ? 'ativo' : 'em_breve');
+      const status = estado === 'ativo' ? (textoAtivo[p.chave] || 'Ativo')
+        : estado === 'em_breve' ? (p.status || 'Em breve') : ESTADOS[estado];
+      return { ...p, nome: p.chave === 'quarto' ? (comodos[0]?.nome || p.nome) : p.nome, estado, status };
+    });
   const tipos = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
-  const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['em_breve', 'Em breve'], ['parado', 'Parados']];
+  const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['implementando', 'Implementando'], ['em_breve', 'Em breve'], ['parado', 'Parados']]
+    .filter(([v]) => v === 'todos' || projetos.some((p) => p.estado === v) || S.filtroEstado === v);
   const visiveis = projetos.filter((p) => (S.filtro === 'Todos' || p.tipo === S.filtro)
     && (S.filtroEstado === 'todos' || p.estado === S.filtroEstado));
   const contagem = (e) => projetos.filter((p) => p.estado === e).length;
@@ -424,11 +473,11 @@ async function telaInicio() {
           estados.map(([v, r]) => el('option', { value: v, selected: S.filtroEstado === v }, v === 'todos' ? 'Todos os status' : r))))),
     el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' },
       el('h2', {}, 'Projetos'),
-      el('span', { class: 'mini' }, [`${contagem('ativo')} ativos`, `${contagem('em_breve')} em breve`, contagem('parado') ? `${contagem('parado')} parados` : null].filter(Boolean).join(' · '))),
+      el('span', { class: 'mini', style: 'text-align:right;max-width:58%' }, [`${contagem('ativo')} ativos`, contagem('implementando') ? `${contagem('implementando')} implementando` : null, contagem('em_breve') ? `${contagem('em_breve')} em breve` : null, contagem('parado') ? `${contagem('parado')} parado${contagem('parado') > 1 ? 's' : ''}` : null].filter(Boolean).join(' · '))),
     el('div', { class: 'grade-projetos' },
       visiveis.length ? null : el('p', { class: 'texto-suave', style: 'grid-column:1/-1;margin:0' }, 'Nenhum projeto com esses filtros.'),
       visiveis.map((p) => {
-        const ativo = p.estado === 'ativo';
+        const ativo = Boolean(p.rota) && (p.estado === 'ativo' || p.estado === 'implementando');
         const filhos = [
           el('div', { class: 'imagem' }, el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' })),
           el('span', { class: 'nome' }, p.nome),
@@ -981,6 +1030,47 @@ setInterval(() => { if (location.hash === '#/banho' && !S.digitando && document.
 // ---------------------------------------------------------------------
 // Tela: Perfil
 // ---------------------------------------------------------------------
+// Perfil → Projetos e acesso (dono e admins)
+function secaoAcesso() {
+  const dono = ehDono();
+  const ordem = { ativo: 0, implementando: 1, em_breve: 2, parado: 3 };
+  const itens = CATALOGO.filter((p) => S.projetos[p.chave])
+    .map((p) => ({ ...p, ...S.projetos[p.chave] }))
+    .sort((a, b) => ordem[a.estado] - ordem[b.estado]);
+  const linha = (p) => {
+    const podeLiberar = p.estado === 'ativo' && (dono || !p.automacao);
+    const chave = el('button', {
+      type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(p.liberado_membros),
+      'aria-label': `Liberar ${p.nome} para a casa`, disabled: !podeLiberar,
+      style: podeLiberar ? '' : 'opacity:.35',
+      onclick: async () => {
+        ok(await sb.rpc('liberar_projeto', { p_casa: S.casaId, p_chave: p.chave, p_liberado: !p.liberado_membros }));
+        await carregarProjetos();
+        render();
+      },
+    });
+    const estado = dono
+      ? el('select', { class: 'input', style: 'padding:6px 8px;font-size:13px;width:auto', 'aria-label': `Estado de ${p.nome}`,
+        onchange: async (e) => {
+          ok(await sb.rpc('definir_estado_projeto', { p_casa: S.casaId, p_chave: p.chave, p_estado: e.target.value }));
+          await carregarProjetos();
+          render();
+        } }, Object.entries(ESTADOS).map(([v, r]) => el('option', { value: v, selected: p.estado === v }, r)))
+      : el('span', { class: 'mini' }, ESTADOS[p.estado]);
+    return el('div', { class: 'linha-lista', style: 'gap:10px' },
+      el('span', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:4px' },
+        el('span', {}, p.nome),
+        p.automacao ? el('span', { class: 'mini' }, 'ESP32 / automação') : null),
+      estado, chave);
+  };
+  return el('section', { class: 'card' },
+    el('h2', { style: 'font-size:17px' }, 'Projetos e acesso'),
+    el('span', { class: 'mini' }, dono
+      ? 'O interruptor libera o card para o resto da casa (só cards ativos). "Em breve" e "parado" só você vê; a Evelyn vê ativos e implementando.'
+      : 'O interruptor libera o card para o resto da casa. Projetos de ESP32 e automação só o Cristiano libera.'),
+    el('div', { class: 'lista' }, itens.map(linha)));
+}
+
 async function telaPerfil() {
   await carregarMoradores();
   const v = vinculoAtual();
@@ -990,7 +1080,7 @@ async function telaPerfil() {
   const emailIn = el('input', { class: 'input', type: 'email', placeholder: 'email@da.pessoa', required: true });
   const papelIn = el('select', { class: 'input', 'aria-label': 'Papel' },
     el('option', { value: 'membro' }, 'Membro (acesso parcial)'),
-    el('option', { value: 'admin' }, 'Admin (acesso total)'));
+    el('option', { value: 'admin' }, 'Admin (tudo menos ESP32 e automações)'));
   const novaCasa = el('input', { class: 'input', placeholder: 'Nome da casa', required: true });
   const novaCidade = el('input', { class: 'input', placeholder: 'Cidade' });
 
@@ -1023,15 +1113,17 @@ async function telaPerfil() {
         el('div', { class: 'linha-toggle' },
           el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
             el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Compartilhar minhas saídas e chegadas'),
-            el('span', { class: 'mini' }, `Nesta casa (${v?.casas?.nome || ''}). O SOS aparece sempre para todos.`)),
+            el('span', { class: 'mini' }, `Nesta casa (${v?.casas?.nome || ''}). O SOS aparece para todos que têm o Fora de casa.`)),
           interruptor)),
+
+      admin && S.projetos ? secaoAcesso() : null,
 
       el('section', { class: 'card' },
         el('h2', { style: 'font-size:17px' }, 'Moradores'),
         el('div', { class: 'lista' },
           S.moradores.map((m) => el('div', { class: 'linha-lista' },
             el('span', {}, m.perfis?.nome || 'Morador'),
-            el('span', { class: 'mini' }, m.papel === 'admin' ? 'Admin' : 'Membro')))),
+            el('span', { class: 'mini' }, papelTexto(v?.casas, m.user_id, m.papel))))),
         admin ? el('form', { style: 'display:flex;flex-direction:column;gap:10px;margin-top:6px', onsubmit: async (e) => {
           e.preventDefault();
           ok(await sb.rpc('adicionar_morador', { p_casa: S.casaId, p_email: emailIn.value.trim(), p_papel: papelIn.value }));
@@ -1048,7 +1140,7 @@ async function telaPerfil() {
         el('h2', { style: 'font-size:17px' }, 'Casas'),
         el('div', { class: 'lista' },
           S.vinculos.map((c) => el('div', { class: 'linha-lista' },
-            el('span', {}, c.casas?.nome || 'Casa', el('span', { class: 'mini' }, ` · ${c.papel === 'admin' ? 'Admin' : 'Membro'}`)),
+            el('span', {}, c.casas?.nome || 'Casa', el('span', { class: 'mini' }, ` · ${papelTexto(c.casas, uid(), c.papel)}`)),
             c.casa_id === S.casaId ? el('span', { class: 'mini' }, 'Atual')
               : el('button', { type: 'button', class: 'link', onclick: () => trocarCasa(c.casa_id) }, 'Usar esta')))),
         el('form', { style: 'display:flex;flex-direction:column;gap:10px;margin-top:6px', onsubmit: async (e) => {
