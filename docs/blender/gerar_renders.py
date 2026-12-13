@@ -987,6 +987,23 @@ def cena_holografia():
     renderizar("holografia")
 
 
+def cena_camera():
+    base_redonda()
+    # muro e portão
+    caixa((0.25, 0.25, 1.3), (-0.75, 0.3, B + 0.65), mat("creme", 0.6), 0.02)
+    caixa((0.25, 0.25, 1.3), (0.75, 0.3, B + 0.65), mat("creme", 0.6), 0.02)
+    for i in range(7):
+        caixa((0.05, 0.05, 1.0), (-0.5 + i * 0.167, 0.3, B + 0.5), mat("escuro", 0.4), 0.01)
+    caixa((1.25, 0.06, 0.06), (0, 0.3, B + 0.95), mat("escuro", 0.4), 0.01)
+    caixa((1.25, 0.06, 0.06), (0, 0.3, B + 0.15), mat("escuro", 0.4), 0.01)
+    # câmera no pilar
+    caixa((0.06, 0.06, 0.15), (0.75, 0.15, B + 1.25), mat("branco", 0.4), 0.01)
+    cilindro(0.09, 0.32, (0.7, 0.0, B + 1.2), mat("branco", 0.35), rot=(math.radians(75), 0, math.radians(-20)))
+    cilindro(0.06, 0.02, (0.66, -0.15, B + 1.16), mat("escuro", 0.2), rot=(math.radians(75), 0, math.radians(-20)))
+    esfera(0.015, (0.72, -0.05, B + 1.3), mat("vermelho", 0.3, 3.0))
+    renderizar("camera")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -1026,6 +1043,7 @@ CENAS = {
     "nfc": cena_nfc,
     "internet": cena_internet,
     "holografia": cena_holografia,
+    "camera": cena_camera,
     **ICONES,
 }
 

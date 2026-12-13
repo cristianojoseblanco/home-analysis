@@ -373,6 +373,7 @@ async function telaInicio() {
     { nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32' },
     { nome: 'Armário de remédios', tipo: 'Bem-estar', img: 'remedios', status: 'Em breve · ESP32' },
     { nome: 'Sensor de porta', tipo: 'Segurança', img: 'porta_sensor', status: 'Em breve · ESP32' },
+    { nome: 'Câmera do portão', tipo: 'Segurança', img: 'camera', status: 'Em breve · mini PC' },
     { nome: 'Achar chaves e carteira', tipo: 'Casa', img: 'chaves', status: 'Em breve · Bluetooth' },
     { nome: 'Controle da TV', tipo: 'Casa', img: 'tv', status: 'Em breve · infravermelho' },
     { nome: 'Energia da casa', tipo: 'Casa', img: 'energia', status: 'Em breve · ESP32' },
