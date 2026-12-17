@@ -1209,6 +1209,236 @@ def cena_acustico():
     renderizar("acustico")
 
 
+R45 = (0, 0, math.radians(45))
+
+
+def cena_co2():
+    base_redonda()
+    caixa((0.55, 0.3, 0.75), (0, 0.15, B + 0.38), mat("branco", 0.45), 0.06, rot=R45)
+    caixa((0.38, 0.02, 0.2), no_plano(0, 0.15, B + 0.52, 0, 0, 0.16), mat("verde", 0.3, 3.0), 0.01, rot=R45)
+    for i in range(4):
+        caixa((0.36, 0.02, 0.025), no_plano(0, 0.15, B + 0.14 + i * 0.06, 0, 0, 0.16), mat("cinza", 0.5), 0.005, rot=R45)
+    for (x, y, z) in ((0.75, -0.2, 1.05), (-0.65, -0.35, 1.25), (0.15, -0.75, 1.45)):
+        esfera(0.09, (x, y, B + z), mat("escuro", 0.3))
+        for lado in (-1, 1):
+            esfera(0.075, no_plano(x, y, B + z, lado * 0.15, 0), mat("vermelho", 0.3))
+    renderizar("co2")
+
+
+def cena_sono():
+    base_redonda()
+    caixa((1.2, 0.8, 0.22), (0, 0.15, B + 0.15), mat("madeira", 0.6), 0.03)
+    caixa((1.15, 0.75, 0.14), (0, 0.15, B + 0.32), mat("branco", 0.7), 0.06)
+    caixa((0.75, 0.78, 0.1), (0.22, 0.15, B + 0.42), mat("azul", 0.8), 0.05)
+    caixa((0.3, 0.5, 0.12), (-0.4, 0.15, B + 0.45), mat("lavanda", 0.8), 0.06)
+    caixa((0.1, 0.8, 0.6), (-0.62, 0.15, B + 0.35), mat("madeira_escura", 0.6), 0.03)
+    caixa((0.3, 0.3, 0.3), (-0.55, -0.6, B + 0.15), mat("madeira", 0.6), 0.03)
+    caixa((0.12, 0.08, 0.12), (-0.55, -0.6, B + 0.36), mat("escuro", 0.4), 0.02)
+    esfera(0.025, (-0.5, -0.65, B + 0.38), mat("frio", 0.3, 6.0))
+    renderizar("sono")
+
+
+def cena_gas():
+    base_redonda()
+    caixa((1.0, 0.7, 0.12), (0, 0.15, B + 0.06), mat("escuro", 0.35), 0.03)
+    for x, y in ((-0.22, 0.0), (0.22, 0.3)):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.14, minor_radius=0.025, location=(x, y, B + 0.14))
+        acabamento(bpy.context.object, mat("metal", 0.3))
+        for k in range(8):
+            a = k * math.pi / 4
+            cone(0.025, 0.0, 0.1, (x + 0.14 * math.cos(a), y + 0.14 * math.sin(a), B + 0.2), mat("frio", 0.3, 6.0))
+    caixa((0.26, 0.12, 0.34), (0.8, -0.55, B + 0.6), mat("branco", 0.45), 0.04, rot=R45)
+    esfera(0.04, no_plano(0.8, -0.55, B + 0.68, 0, 0, 0.07), mat("vermelho", 0.3, 6.0))
+    cilindro(0.025, 0.45, (0.8, -0.55, B + 0.22), mat("cinza", 0.5))
+    renderizar("gas")
+
+
+def cena_nobreak():
+    base_redonda()
+    caixa((0.6, 0.35, 0.4), (-0.25, 0.2, B + 0.2), mat("escuro", 0.4), 0.03)
+    for x, m in ((-0.4, "vermelho"), (-0.1, "escuro")):
+        cilindro(0.04, 0.06, (x, 0.2, B + 0.43), mat(m, 0.35))
+    caixa((0.25, 0.02, 0.12), no_plano(-0.25, 0.2, B + 0.22, 0, 0, 0.18), mat("morno", 0.4, 1.5), 0.0, rot=R45)
+    caixa((0.6, 0.35, 0.1), (0.45, -0.35, B + 0.05), mat("branco", 0.45), 0.03)
+    for dx in (-0.2, 0.2):
+        cilindro(0.025, 0.45, (0.45 + dx, -0.25, B + 0.3), mat("branco", 0.45))
+    for i in range(3):
+        esfera(0.02, no_plano(0.45, -0.35, B + 0.07, -0.1 + i * 0.1, 0, 0.18), mat("verde", 0.3, 6.0))
+    renderizar("nobreak")
+
+
+def cena_alarme():
+    base_redonda()
+    cilindro(0.3, 0.1, (0.1, 0.2, B + 0.05), mat("escuro", 0.4))
+    esfera(0.27, (0.1, 0.2, B + 0.1), mat("vermelho", 0.25, 1.2), escala=(1, 1, 1.1))
+    caixa((0.35, 0.08, 0.5), (-0.55, -0.4, B + 0.45), mat("branco", 0.45), 0.04, rot=R45)
+    for i in range(3):
+        for j in range(3):
+            caixa((0.06, 0.02, 0.05), no_plano(-0.55, -0.4, B + 0.3 + j * 0.08, -0.08 + i * 0.08, 0, 0.05), mat("cinza", 0.5), 0.005, rot=R45)
+    caixa((0.24, 0.02, 0.07), no_plano(-0.55, -0.4, B + 0.6, 0, 0, 0.05), mat("verde", 0.3, 3.0), 0.0, rot=R45)
+    cilindro(0.04, 0.4, (-0.55, -0.4, B + 0.0), mat("cinza", 0.5))
+    renderizar("alarme")
+
+
+def cena_radar():
+    base_redonda()
+    caixa((0.5, 0.06, 0.4), (-0.25, 0.25, B + 0.35), mat("verde_escuro", 0.4), 0.01, rot=R45)
+    for i in range(2):
+        for j in range(2):
+            caixa((0.07, 0.02, 0.07), no_plano(-0.25, 0.25, B + 0.3 + j * 0.12, -0.08 + i * 0.16, 0, 0.04), mat("dourado", 0.3), 0.003, rot=R45)
+    cilindro(0.03, 0.3, (-0.25, 0.25, B + 0.07), mat("cinza", 0.5))
+    for k, r in enumerate((0.25, 0.42, 0.6)):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.012, location=no_plano(-0.25, 0.25, B + 0.35, 0, 0, 0.25 + k * 0.22), rotation=FRENTE)
+        acabamento(bpy.context.object, mat("lavanda", 0.3, 3.0 - k))
+    renderizar("radar")
+
+
+def cena_guarda_chuva():
+    base_redonda()
+    cone(0.65, 0.02, 0.3, (0.05, 0.15, B + 1.05), mat("vermelho", 0.4))
+    cilindro(0.02, 0.95, (0.05, 0.15, B + 0.6), mat("escuro", 0.4))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.07, minor_radius=0.02, location=(0.12, 0.15, B + 0.13), rotation=(math.radians(90), 0, 0))
+    acabamento(bpy.context.object, mat("madeira_escura", 0.5))
+    for (x, y, z) in ((-0.6, -0.4, 1.3), (0.7, -0.3, 1.45), (-0.3, -0.75, 0.9), (0.55, -0.7, 0.7), (-0.75, 0.1, 0.6)):
+        esfera(0.04, (x, y, B + z), mat("agua", 0.1), escala=(0.8, 0.8, 1.4))
+    renderizar("guarda_chuva")
+
+
+def cena_vigia():
+    base_redonda()
+    for i, led in enumerate(("verde", "verde", "vermelho")):
+        x = -0.6 + i * 0.6
+        caixa((0.4, 0.25, 0.04), (x, 0.3 - i * 0.3, B + 0.05), mat("escuro", 0.4), 0.01)
+        caixa((0.15, 0.12, 0.03), (x, 0.3 - i * 0.3, B + 0.09), mat("metal", 0.3), 0.005)
+        esfera(0.05, (x + 0.13, 0.3 - i * 0.3, B + 0.12), mat(led, 0.3, 8.0))
+        cilindro(0.01, 0.4, (x, 0.3 - i * 0.3, B + 0.3), mat("metal", 0.3))
+        esfera(0.06, (x, 0.3 - i * 0.3, B + 0.55), mat(led, 0.3, 3.0 if led == "verde" else 6.0))
+    renderizar("vigia")
+
+
+def cena_servidor():
+    base_redonda()
+    caixa((0.6, 0.6, 0.18), (-0.35, 0.3, B + 0.09), mat("escuro", 0.35), 0.05)
+    esfera(0.025, no_plano(-0.35, 0.3, B + 0.1, 0.18, 0, 0.31), mat("frio", 0.3, 8.0))
+    cx, cy, cz = 0.3, -0.1, B + 0.55
+    caixa((0.85, 0.06, 0.55), (cx, cy, cz), mat("escuro", 0.3), 0.03, rot=R45)
+    for i, h in enumerate((0.15, 0.25, 0.2, 0.35, 0.3, 0.42)):
+        caixa((0.07, 0.02, h), no_plano(cx, cy, cz - 0.2 + h / 2, -0.3 + i * 0.12, 0, 0.04), mat("morno" if i % 2 else "frio", 0.3, 3.0), 0.0, rot=R45)
+    cilindro(0.03, 0.25, (cx, cy + 0.03, B + 0.13), mat("cinza", 0.5))
+    renderizar("servidor")
+
+
+def cena_planck():
+    base_redonda()
+    caixa((1.3, 0.35, 0.05), (0, 0.1, B + 0.03), mat("verde_escuro", 0.4), 0.01)
+    cores = ("vermelho", "morno", "verde", "azul", "roxo")
+    for i, c in enumerate(cores):
+        x = -0.5 + i * 0.25
+        cilindro(0.07, 0.12, (x, 0.1, B + 0.12), mat(c, 0.2, 4.0))
+        esfera(0.07, (x, 0.1, B + 0.18), mat(c, 0.2, 4.0))
+        for dx in (-0.03, 0.03):
+            cilindro(0.008, 0.2, (x + dx, 0.1, B + 0.0), mat("metal", 0.3), bevel=0.0)
+    renderizar("planck")
+
+
+def cena_pendulo():
+    base_redonda()
+    madeira = mat("madeira", 0.55)
+    caixa((0.9, 0.4, 0.06), (0, 0.15, B + 0.03), madeira, 0.02)
+    for x in (-0.4, 0.4):
+        cilindro(0.03, 1.3, (x, 0.15, B + 0.68), madeira)
+    cilindro(0.025, 0.85, (0, 0.15, B + 1.32), madeira, rot=(0, math.radians(90), 0))
+    ang = math.radians(25)
+    L = 0.95
+    bx, bz = L * math.sin(ang), B + 1.3 - L * math.cos(ang)
+    cilindro(0.006, L, (bx / 2, 0.15, (B + 1.3 + bz) / 2), mat("escuro", 0.5), rot=(0, ang, 0), bevel=0.0)
+    esfera(0.1, (bx, 0.15, bz), mat("metal", 0.2))
+    caixa((0.16, 0.1, 0.14), (0, 0.15, B + 0.13), mat("escuro", 0.4), 0.02)
+    esfera(0.02, (0, 0.08, B + 0.18), mat("vermelho", 0.3, 6.0))
+    renderizar("pendulo")
+
+
+def cena_som():
+    base_redonda()
+    for x, y in ((-0.6, 0.35), (0.6, -0.35)):
+        cilindro(0.15, 0.04, (x, y, B + 0.02), mat("escuro", 0.4))
+        cilindro(0.02, 0.6, (x, y, B + 0.32), mat("cinza", 0.4))
+        cilindro(0.06, 0.18, (x, y, B + 0.68), mat("escuro", 0.35))
+        esfera(0.065, (x, y, B + 0.8), mat("metal", 0.6))
+    for k in range(4):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.18 + k * 0.2, minor_radius=0.012, location=(-0.6, 0.35, B + 0.8), rotation=(0, math.radians(90), math.radians(-45)))
+        acabamento(bpy.context.object, mat("morno", 0.3, 3.0 - k * 0.6))
+    renderizar("som")
+
+
+def cena_espectroscopio():
+    base_redonda()
+    caixa((0.25, 0.25, 0.8), (-0.45, 0.35, B + 0.25), mat("papelao", 0.8), 0.01, rot=(0, math.radians(60), math.radians(45)))
+    cilindro(0.42, 0.02, (0.25, -0.05, B + 0.45), mat("metal", 0.15), rot=FRENTE, bevel=0.0)
+    cilindro(0.08, 0.025, (0.25, -0.05, B + 0.45), mat("branco", 0.4), rot=FRENTE, bevel=0.0)
+    for i, c in enumerate(("vermelho", "morno", "dourado", "verde", "azul", "roxo")):
+        caixa((0.06, 0.02, 0.5), no_plano(0.25, -0.05, B + 0.45, -0.3 + i * 0.1, 0, 0.03), mat(c, 0.3, 2.5), 0.0, rot=(0, math.radians(15), math.radians(45)))
+    renderizar("espectroscopio")
+
+
+def cena_newton():
+    base_redonda()
+    caixa((0.7, 0.6, 0.45), (-0.2, 0.2, B + 0.23), mat("creme", 0.6), 0.02)
+    cone(0.56, 0.0, 0.32, (-0.2, 0.2, B + 0.61), mat("terracota", 0.6), vertices=4, rot=(0, 0, math.radians(45)))
+    caixa((0.15, 0.02, 0.2), no_plano(-0.2, 0.2, B + 0.2, 0, 0, 0.31), mat("janela", 0.2, 0.6), 0.005, rot=R45)
+    cilindro(0.04, 0.8, (0.55, -0.45, B + 0.45), mat("branco", 0.3))
+    cilindro(0.022, 0.45, (0.55, -0.45, B + 0.32), mat("vermelho", 0.3, 1.5))
+    esfera(0.07, (0.55, -0.45, B + 0.07), mat("vermelho", 0.3, 1.5))
+    renderizar("newton")
+
+
+def cena_fotossintese():
+    base_redonda()
+    metal = mat("metal", 0.3)
+    t, h = 0.9, 0.9
+    for x in (-t / 2, t / 2):
+        for y in (-t / 2, t / 2):
+            caixa((0.03, 0.03, h), (x, y + 0.1, B + h / 2), metal, 0.005)
+    for z in (0.0, h):
+        for x in (-t / 2, t / 2):
+            caixa((0.03, t, 0.03), (x, 0.1, B + z), metal, 0.005)
+        for y in (-t / 2, t / 2):
+            caixa((t, 0.03, 0.03), (0, y + 0.1, B + z), metal, 0.005)
+    cilindro(0.14, 0.18, (0, 0.1, B + 0.09), mat("terracota", 0.6))
+    for k in range(7):
+        folha((0, 0.1, B + 0.2), 0.32, 0.09, k * 51, 50 + (k % 3) * 10, mat("verde", 0.5))
+    caixa((0.14, 0.1, 0.06), (0.3, -0.2, B + 0.03), mat("branco", 0.4), 0.01)
+    esfera(0.02, (0.3, -0.26, B + 0.07), mat("verde", 0.3, 6.0))
+    renderizar("fotossintese")
+
+
+def cena_magnetometro():
+    base_redonda()
+    cilindro(0.5, 0.08, (0, 0.1, B + 0.04), mat("creme", 0.5))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.5, minor_radius=0.03, location=(0, 0.1, B + 0.08))
+    acabamento(bpy.context.object, mat("dourado", 0.3))
+    caixa((0.42, 0.06, 0.03), (0.16, -0.05, B + 0.12), mat("vermelho", 0.35), 0.01, rot=(0, 0, math.radians(-35)))
+    caixa((0.42, 0.06, 0.03), (-0.16, 0.25, B + 0.12), mat("branco", 0.35), 0.01, rot=(0, 0, math.radians(-35)))
+    cilindro(0.04, 0.05, (0, 0.1, B + 0.14), mat("metal", 0.3))
+    esfera(0.28, (0.55, 0.65, B + 1.2), mat("morno", 0.3, 5.0))
+    for k in range(3):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.35 + k * 0.15, minor_radius=0.01, location=(0.55, 0.65, B + 1.2), rotation=FRENTE)
+        acabamento(bpy.context.object, mat("verde_claro", 0.3, 2.0))
+    renderizar("magnetometro")
+
+
+def cena_luz_micro():
+    base_redonda()
+    caixa((1.0, 0.7, 0.6), (0, 0.25, B + 0.3), mat("branco", 0.4), 0.04)
+    caixa((0.6, 0.02, 0.42), no_plano(0, 0.25, B + 0.3, -0.12, 0, 0.36), mat("escuro", 0.2), 0.01, rot=R45)
+    caixa((0.18, 0.02, 0.42), no_plano(0, 0.25, B + 0.3, 0.36, 0, 0.36), mat("cinza", 0.4), 0.01, rot=R45)
+    cilindro(0.3, 0.03, (0.45, -0.55, B + 0.015), mat("branco", 0.3))
+    caixa((0.42, 0.18, 0.04), (0.45, -0.55, B + 0.05), mat("madeira_escura", 0.4), 0.01, rot=R45)
+    for i in range(3):
+        esfera(0.035, no_plano(0.45, -0.55, B + 0.075, -0.13 + i * 0.13, 0), mat("morno", 0.3, 2.0), escala=(1, 1, 0.4))
+    renderizar("luz_micro")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -1261,6 +1491,23 @@ CENAS = {
     "stirling": cena_stirling,
     "quadro": cena_quadro,
     "acustico": cena_acustico,
+    "co2": cena_co2,
+    "sono": cena_sono,
+    "gas": cena_gas,
+    "nobreak": cena_nobreak,
+    "alarme": cena_alarme,
+    "radar": cena_radar,
+    "guarda_chuva": cena_guarda_chuva,
+    "vigia": cena_vigia,
+    "servidor": cena_servidor,
+    "planck": cena_planck,
+    "pendulo": cena_pendulo,
+    "som": cena_som,
+    "espectroscopio": cena_espectroscopio,
+    "newton": cena_newton,
+    "fotossintese": cena_fotossintese,
+    "magnetometro": cena_magnetometro,
+    "luz_micro": cena_luz_micro,
     **ICONES,
 }
 
