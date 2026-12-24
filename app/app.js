@@ -1,9 +1,12 @@
 // Home Analysis — app (PWA)
-// Telas: login, primeira casa, Início, Fora de casa, Quarto, Perfil.
+// Telas: login, primeira casa, Início, Fora de casa, Quarto, Encomendas, Banho,
+// Plantas (plantas.js), Placas (plantas.js) e Perfil.
 // Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, DIAS_LIMPEZA_SOS } from './config.js';
+import { telaPlanta, telaPlacas, PLANTAS, chegouNovidade } from './plantas.js';
+import { chipOrigem, fmt } from './graficos.js';
 
 // ---------------------------------------------------------------------
 // Utilitários de interface
@@ -94,9 +97,9 @@ const CATALOGO = [
   { chave: 'quarto', nome: 'Quarto da Evelyn', tipo: 'Bem-estar', img: 'quarto', rota: '#/quarto' },
   { chave: 'encomendas', nome: 'Encomendas', tipo: 'Casa', img: 'encomenda', rota: '#/encomendas' },
   { chave: 'banho', nome: 'Banho', tipo: 'Casa', img: 'chuveiro', rota: '#/banho' },
-  { chave: 'cacto', nome: 'Cacto', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32', automacao: true },
-  { chave: 'erva_baleeira', nome: 'Erva-baleeira', tipo: 'Plantas', img: 'erva_baleeira', status: 'Em breve · ESP32', automacao: true },
-  { chave: 'babosa', nome: 'Babosa (aloe vera)', tipo: 'Plantas', img: 'babosa', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'cacto', nome: 'Cacto', tipo: 'Plantas', img: 'cacto', rota: '#/planta/cacto', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'erva_baleeira', nome: 'Erva-baleeira', tipo: 'Plantas', img: 'erva_baleeira', rota: '#/planta/erva_baleeira', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'babosa', nome: 'Babosa (aloe vera)', tipo: 'Plantas', img: 'babosa', rota: '#/planta/babosa', status: 'Em breve · ESP32', automacao: true },
   { chave: 'lab_babosa', nome: 'Laboratório da babosa', tipo: 'Ciência', img: 'lab_babosa', status: 'Em breve' },
   { chave: 'maquina', nome: 'Máquina de lavar', tipo: 'Casa', img: 'maquina', status: 'Em breve · ESP32', automacao: true },
   { chave: 'botijao', nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32', automacao: true },
@@ -184,6 +187,7 @@ const S = {
   digitando: false,
   editando: false,
   canal: null,
+  abaPlanta: 'geral', // 'geral' | 'ciencia' na página das plantas
 };
 
 // Lança erro legível se o Supabase recusar.
@@ -203,6 +207,17 @@ const ehAdmin = () => ehDono() || vinculoAtual()?.papel === 'admin';
 const papelTexto = (casa, user, papel) => (casa?.dono_id === user ? 'Dono' : papel === 'admin' ? 'Admin' : 'Membro');
 const vePagina = (rota) => !ROTA_PROJETO[rota] || !S.projetos || Boolean(S.projetos[ROTA_PROJETO[rota]]);
 const nome = (id) => S.nomes[id] || 'Alguém';
+
+// O que os módulos de tela (plantas.js) usam daqui.
+const ctx = {
+  el, icone, img3d, sb, S, ok, toast, ir, hora, ehDono, ehAdmin,
+  cabecalho: (...a) => cabecalho(...a), nav: (...a) => nav(...a),
+  render: () => render(),
+  copiar: async (t) => {
+    try { await navigator.clipboard.writeText(t); toast('Copiado.'); }
+    catch { toast('Não deu para copiar sozinho: toque e segure no texto para copiar.'); }
+  },
+};
 
 async function carregarContexto() {
   if (!S.sessao) {
@@ -241,7 +256,7 @@ async function carregarProjetos() {
     const tem = new Set(data.map((p) => p.chave));
     const mudou = CATALOGO.some((p) => !tem.has(p.chave) || Boolean(p.automacao) !== data.find((d) => d.chave === p.chave).automacao);
     if (mudou) {
-      const { error: e2 } = await sb.rpc('sincronizar_projetos', { p_casa: S.casaId, p_itens: CATALOGO.map((p) => ({ chave: p.chave, automacao: Boolean(p.automacao), estado: p.rota ? 'ativo' : 'em_breve' })) });
+      const { error: e2 } = await sb.rpc('sincronizar_projetos', { p_casa: S.casaId, p_itens: CATALOGO.map((p) => ({ chave: p.chave, automacao: Boolean(p.automacao), estado: p.rota && !p.status ? 'ativo' : 'em_breve' })) });
       if (!e2) ({ data } = await ler());
     }
   }
@@ -299,7 +314,9 @@ async function render() {
     else if (!S.vinculos.length) tela = telaSemCasa();
     else {
       const rota = location.hash || '#/inicio';
-      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho, '#/perfil': telaPerfil };
+      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho, '#/perfil': telaPerfil, '#/placas': () => telaPlacas(ctx) };
+      const planta = rota.match(/^#\/planta\/([a-z0-9_]+)$/);
+      if (planta) telas[rota] = () => telaPlanta(ctx, planta[1]);
       tela = await (vePagina(rota) && telas[rota] || telaInicio)();
     }
   } catch (e) {
@@ -319,7 +336,7 @@ function nav(ativa) {
   }, icone(ic, { tam: 24 }), rotulo);
   return el('nav', { class: 'nav', 'aria-label': 'Navegação principal' },
     item('#/inicio', 'Início', 'casa'),
-    item('#/graficos', 'Gráficos', 'grafico', { onclick: () => toast('Os gráficos chegam junto com os ESP32.') }),
+    item('#/graficos', 'Gráficos', 'grafico', { onclick: () => toast('Os gráficos ficam dentro de cada projeto. Ex.: Cacto → Ciência.') }),
     item('#/fora', 'Alertas', 'sino'),
     item('#/perfil', 'Perfil', 'perfil'));
 }
@@ -426,13 +443,14 @@ function telaSemCasa() {
 // Tela: Início
 // ---------------------------------------------------------------------
 async function telaInicio() {
-  const [sosAbertos, chamadasAbertas, comodos, encPendentes, banhoAtual] = await Promise.all([
+  const [sosAbertos, chamadasAbertas, comodos, encPendentes, banhoAtual, plantas] = await Promise.all([
     sb.from('pedidos_sos').select('id, user_id, criado_em').eq('casa_id', S.casaId).is('resolvido_em', null).then(ok),
     sb.from('chamadas_ajuda').select('id, user_id, criado_em, comodos!inner ( casa_id, nome )')
       .eq('comodos.casa_id', S.casaId).is('atendida_em', null).then(ok),
     sb.from('comodos').select('id, nome, nao_incomodar').eq('casa_id', S.casaId).order('criado_em').then(ok),
     sb.from('encomendas').select('id, previsao_inicio, previsao_fim').eq('casa_id', S.casaId).is('recebida_em', null).then(ok),
     sb.from('banhos').select('id, ligado_por, ligado_em, chuveiros ( nome )').eq('casa_id', S.casaId).is('desligado_em', null).maybeSingle().then(ok),
+    sb.rpc('resumo_plantas', { p_casa: S.casaId }).then((r) => (r.error ? {} : r.data || {})),  // sem o SQL 011, sem selo
   ]);
   const encHoje = encPendentes.filter((e) => statusEncomenda(e).chave === 'hoje').length;
 
@@ -474,9 +492,11 @@ async function telaInicio() {
     .filter((p) => !S.projetos || S.projetos[p.chave])
     .map((p) => {
       const estado = S.projetos ? S.projetos[p.chave].estado : (p.rota ? 'ativo' : 'em_breve');
-      const status = estado === 'ativo' ? (textoAtivo[p.chave] || 'Ativo')
-        : estado === 'em_breve' ? (p.status || 'Em breve') : ESTADOS[estado];
-      return { ...p, nome: p.chave === 'quarto' ? (comodos[0]?.nome || p.nome) : p.nome, estado, status };
+      const solo = plantas[p.chave];
+      const status = solo ? `Solo ${fmt(Math.max(0, Math.min(100, solo.valor)), 0)}%`
+        : estado === 'ativo' ? (textoAtivo[p.chave] || 'Ativo')
+          : estado === 'em_breve' ? (p.status || 'Em breve') : ESTADOS[estado];
+      return { ...p, nome: p.chave === 'quarto' ? (comodos[0]?.nome || p.nome) : p.nome, estado, status, origem: solo?.origem };
     });
   const tipos = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
   const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['implementando', 'Implementando'], ['em_breve', 'Em breve'], ['parado', 'Parados']]
@@ -506,9 +526,12 @@ async function telaInicio() {
     el('div', { class: 'grade-projetos' },
       visiveis.length ? null : el('p', { class: 'texto-suave', style: 'grid-column:1/-1;margin:0' }, 'Nenhum projeto com esses filtros.'),
       visiveis.map((p) => {
-        const ativo = Boolean(p.rota) && (p.estado === 'ativo' || p.estado === 'implementando');
+        // o dono abre qualquer card com tela, até "em breve" (para ver em construção)
+        const ativo = Boolean(p.rota) && (p.estado === 'ativo' || p.estado === 'implementando' || ehDono());
         const filhos = [
-          el('div', { class: 'imagem' }, el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' })),
+          el('div', { class: 'imagem' },
+            el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' }),
+            p.origem ? el('span', { class: 'selo-card' }, chipOrigem(p.origem)) : null),
           el('span', { class: 'nome' }, p.nome),
           el('span', { class: 'tipo' }, p.tipo),
           el('div', { class: 'rodape' },
@@ -517,7 +540,7 @@ async function telaInicio() {
               ativo ? icone('seta', { cor: '#fff', tam: 18 }) : null)),
         ];
         return ativo
-          ? el('button', { type: 'button', class: 'card-projeto', onclick: () => ir(p.rota) }, filhos)
+          ? el('button', { type: 'button', class: 'card-projeto', onclick: () => { if (PLANTAS[p.chave]) S.abaPlanta = 'geral'; ir(p.rota); } }, filhos)
           : el('div', { class: 'card-projeto desligado' }, filhos);
       })),
     nav('#/inicio'));
@@ -1122,6 +1145,13 @@ async function telaBanho() {
         : null));
 }
 
+// Plantas: a cada 3 min confere se chegou leitura nova e redesenha.
+setInterval(async () => {
+  const m = location.hash.match(/^#\/planta\/([a-z0-9_]+)$/);
+  if (!m || S.digitando || document.visibilityState !== 'visible' || document.querySelector('.grafico-cheio, .janela-fundo')) return;
+  try { if (await chegouNovidade(ctx, m[1])) render(); } catch { /* tenta de novo depois */ }
+}, 180000);
+
 // Atualiza o tempo do banho em andamento a cada 30 s.
 setInterval(() => { if (location.hash === '#/banho' && !S.digitando && document.visibilityState === 'visible') render(); }, 30000);
 
@@ -1215,6 +1245,11 @@ async function telaPerfil() {
           interruptor)),
 
       admin && S.projetos ? secaoAcesso() : null,
+
+      ehDono() ? el('section', { class: 'card' },
+        el('h2', { style: 'font-size:17px' }, 'Placas e sensores'),
+        el('span', { class: 'mini' }, 'Cadastre placas ESP32 reais ou simuladas (dados fictícios), gere tokens e calibre sensores. Só você vê.'),
+        el('button', { type: 'button', class: 'botao contorno', onclick: () => ir('#/placas') }, 'Abrir placas')) : null,
 
       el('section', { class: 'card' },
         el('h2', { style: 'font-size:17px' }, 'Moradores'),

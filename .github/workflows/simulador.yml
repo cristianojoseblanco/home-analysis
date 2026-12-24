@@ -1,0 +1,43 @@
+# Simulador de dados FICTÍCIOS da placa das plantas.
+# Roda a cada 15 minutos e reenvia as últimas 3 horas (o banco ignora o que
+# já tem). Para preencher o histórico, rode à mão em Actions → "Simulador
+# (dados fictícios)" → Run workflow, com o número de dias.
+#
+# Precisa do segredo SIMULADOR_TOKEN (Settings → Secrets and variables →
+# Actions), com o token de uma placa cadastrada no app como SIMULADA. Sem o
+# segredo, termina sem fazer nada. Com token de placa real, recusa.
+name: Simulador (dados fictícios)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: 'Preencher quantos dias para trás (0 = só as últimas 3 horas; máximo 60)'
+        required: false
+        default: '0'
+
+concurrency:
+  group: simulador
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enviar leituras fictícias
+        env:
+          SIMULADOR_TOKEN: ${{ secrets.SIMULADOR_TOKEN }}
+          DIAS: ${{ github.event.inputs.dias || '0' }}
+        run: |
+          if [ "$DIAS" != "0" ]; then
+            python3 simulador/simulador.py --enviar --dias "$DIAS"
+          else
+            python3 simulador/simulador.py --enviar --horas 3
+          fi

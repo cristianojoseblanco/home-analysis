@@ -1,0 +1,24 @@
+# Testes automáticos: modelo do simulador (Python) e contas da ciência do app (JavaScript).
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Simulador (Python)
+        run: python3 -m unittest discover -s simulador -v
+      - name: Ciência do app (JavaScript)
+        run: node --test testes/*.test.mjs
