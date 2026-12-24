@@ -97,6 +97,7 @@ const CATALOGO = [
   { chave: 'cacto', nome: 'Cacto', tipo: 'Plantas', img: 'cacto', status: 'Em breve · ESP32', automacao: true },
   { chave: 'erva_baleeira', nome: 'Erva-baleeira', tipo: 'Plantas', img: 'erva_baleeira', status: 'Em breve · ESP32', automacao: true },
   { chave: 'babosa', nome: 'Babosa (aloe vera)', tipo: 'Plantas', img: 'babosa', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'lab_babosa', nome: 'Laboratório da babosa', tipo: 'Ciência', img: 'lab_babosa', status: 'Em breve' },
   { chave: 'maquina', nome: 'Máquina de lavar', tipo: 'Casa', img: 'maquina', status: 'Em breve · ESP32', automacao: true },
   { chave: 'botijao', nome: 'Botijão de gás', tipo: 'Casa', img: 'botijao', status: 'Em breve · ESP32', automacao: true },
   { chave: 'remedios', nome: 'Armário de remédios', tipo: 'Bem-estar', img: 'remedios', status: 'Em breve · ESP32', automacao: true },

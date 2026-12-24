@@ -1439,6 +1439,32 @@ def cena_luz_micro():
     renderizar("luz_micro")
 
 
+def cena_lab_babosa():
+    base_redonda()
+    # tábua com pedaço de folha (com espinhos) e filé de gel
+    caixa((1.0, 0.6, 0.05), (-0.3, 0.3, B + 0.03), mat("madeira", 0.6), 0.02)
+    folha_pts = [(-0.5, 0.0), (0.45, 0.0), (0.5, 0.14), (0.0, 0.24), (-0.5, 0.14)]
+    poligono(folha_pts, 0.22, (-0.35, 0.42, B + 0.06), mat("aloe", 0.45), bevel=0.03)
+    for k in range(6):
+        cone(0.025, 0.0, 0.07, no_plano(-0.35, 0.42, B + 0.06 + 0.14 + k * 0.016, -0.42 + k * 0.17, 0, 0.0), mat("verde_escuro", 0.5), vertices=8, rot=FRENTE)
+    caixa((0.36, 0.16, 0.1), (-0.2, 0.08, B + 0.11), mat("agua", 0.1, 0.15), 0.04)
+    esfera(0.06, (0.08, 0.36, B + 0.1), mat("dourado", 0.2, 0.8), escala=(1, 1, 0.6))
+    # béquer: líquido baixo, borda de vidro e a nuvem de polissacarídeo por cima
+    cilindro(0.22, 0.28, (0.6, -0.25, B + 0.14), mat("agua", 0.1, 0.2))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.23, minor_radius=0.015, location=(0.6, -0.25, B + 0.55))
+    acabamento(bpy.context.object, mat("branco", 0.1))
+    for ang in (0, 120, 240):
+        a = math.radians(ang)
+        cilindro(0.01, 0.27, (0.6 + 0.225 * math.cos(a), -0.25 + 0.225 * math.sin(a), B + 0.415), mat("branco", 0.1), bevel=0.0)
+    for (dx, dy, dz, r) in ((0.0, 0.0, 0.33, 0.11), (0.08, 0.05, 0.38, 0.08), (-0.07, 0.03, 0.4, 0.07), (0.02, -0.06, 0.45, 0.06)):
+        esfera(r, (0.6 + dx, -0.25 + dy, B + dz), mat("branco", 0.9))
+    # lanterna UV fazendo o látex brilhar
+    cilindro(0.07, 0.45, (-0.65, -0.55, B + 0.1), mat("escuro", 0.4), rot=(0, math.radians(80), math.radians(30)))
+    esfera(0.06, (-0.44, -0.43, B + 0.14), mat("roxo", 0.3, 6.0))
+    esfera(0.08, (-0.2, -0.32, B + 0.05), mat("verde_claro", 0.3, 5.0), escala=(1.2, 1.2, 0.45))
+    renderizar("lab_babosa")
+
+
 CENAS = {
     "casa": cena_casa,
     "porta": cena_porta,
@@ -1508,6 +1534,7 @@ CENAS = {
     "fotossintese": cena_fotossintese,
     "magnetometro": cena_magnetometro,
     "luz_micro": cena_luz_micro,
+    "lab_babosa": cena_lab_babosa,
     **ICONES,
 }
 
