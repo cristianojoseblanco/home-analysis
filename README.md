@@ -12,9 +12,9 @@ Cada projeto tem duas visões:
 |---|---|
 | `app/` | O app Home Analysis (PWA, publicado no GitHub Pages) |
 | `firmware/` | MicroPython dos ESP32: `comum/` (ciclo da placa, Wi-Fi, relógio, envio, fila e drivers) e uma pasta por placa (`plantas/`) |
-| `supabase/` | SQL das tabelas, regras de acesso (RLS) e funções, em ordem numerada |
+| `supabase/` | SQL das tabelas, regras de acesso (RLS) e funções, em ordem numerada, e a função de avisos (`functions/notificar`, Web Push) |
 | `simulador/` | Simulador de dados **fictícios** da placa das plantas (física do Sol, clima e solo), roda no GitHub Actions |
-| `testes/` | Testes das contas da Ciência (`node --test testes/*.test.mjs`) e do firmware com hardware falso (`python3 -m unittest discover -s testes/firmware`) |
+| `testes/` | Testes das contas do app (`node --test testes/*.test.mjs`), do firmware com hardware falso (`python3 -m unittest discover -s testes/firmware`), do SQL (`testes/sql/`) e da função de avisos (`testes/push/`) |
 | `analises/` | Notebooks e modelos físicos e estatísticos |
 | `docs/` | Roteiro, esquemas elétricos, fotos das montagens e telas do app (`docs/design/`) |
 
@@ -25,6 +25,10 @@ Cada projeto tem duas visões:
 | Fora de casa (SOS, saídas e chegadas) | Em desenho |
 | Quarto da Evelyn (regras, não incomodar, ajuda) | Em desenho |
 | Cacto, babosa e erva-baleeira (umidade do solo, secagem com previsão do tempo, luz, ar) | Funcionando com dados fictícios · firmware pronto · aguardando as peças |
+| Avisos no celular (SOS, rega, banho, placa, internet, guarda-chuva) | Pronto · falta publicar a função no Supabase |
+| Estação do tempo (frentes frias, maré atmosférica, placa × previsão) | Funcionando com dados fictícios |
+| Vigia dos dispositivos e Monitor da internet | Funcionando com dados fictícios |
+| Lembrete de guarda-chuva | Pronto (só usa a previsão do tempo) |
 | Sismógrafo | Em breve |
 
 ## Regras do repositório

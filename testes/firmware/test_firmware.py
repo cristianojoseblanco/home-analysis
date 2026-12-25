@@ -455,6 +455,72 @@ class TestCiclo(unittest.TestCase):
         self.rodar(c, 1)
         self.assertEqual(len(self.cliente.recebidos), 5)
 
+    # ---- saúde da placa: sinal do Wi-Fi, tempo do envio e tempo sem falar com o app
+    def test_saude_da_placa_vai_junto(self):
+        r = RelogioFalso()
+        self.cliente = ClienteFalso(chaves=('temp', 'sinal_wifi', 'latencia', 'sem_rede'))
+        enviar = self.cliente.enviar
+
+        def demorado(quadros):
+            r.andar(0.85)            # o envio leva 850 ms
+            return enviar(quadros)
+        self.cliente.enviar = demorado
+        c = self.novo(r)
+        self.rodar(c, 3)
+        v = [q['v'] for q in self.cliente.recebidos]
+        self.assertEqual(v[0]['sem_rede'], 0)
+        self.assertEqual(v[0]['sinal_wifi'], -61)
+        self.assertNotIn('latencia', v[0])            # antes do primeiro envio não há medida
+        self.assertEqual(v[1]['latencia'], 850)
+        self.assertEqual(set(v[2]), {'temp', 'sinal_wifi', 'latencia', 'sem_rede'})
+
+    def test_sem_internet_conta_os_segundos_desde_o_ultimo_envio(self):
+        r = RelogioFalso()
+        self.cliente = ClienteFalso(chaves=('temp', 'sinal_wifi', 'sem_rede'))
+        c = self.novo(r)
+        self.rodar(c, 1)                               # +0 s: entregue
+        self.cliente.erro_envio = ErroEnvio('rede', 'caiu')
+        self.rodar(c, 3)                               # +202, +802, +1402: não sai
+        self.cliente.erro_envio = None
+        self.rodar(c, 2)                               # +2002 (entrega tudo), +2602
+        v = [q['v'] for q in self.cliente.recebidos]
+        self.assertEqual(len(v), 6)
+        sem = [x['sem_rede'] for x in v]
+        self.assertEqual(sem[:2], [0, 0])              # na 1ª leitura da queda ainda não sabia
+        for medido, esperado in zip(sem[2:5], (802, 1402, 2002)):
+            self.assertAlmostEqual(medido, esperado, delta=3)
+        self.assertEqual(sem[5], 0)
+        self.assertTrue(all('sinal_wifi' in x for x in v))   # o Wi-Fi seguiu ligado: foi a internet
+
+    def test_wifi_caido_vai_sem_sinal(self):
+        r = RelogioFalso()
+        self.cliente = ClienteFalso(chaves=('temp', 'sinal_wifi', 'sem_rede'))
+        c = self.novo(r)
+        self.rodar(c, 1)
+        self.wifi_ok = False
+        self.rodar(c, 2)
+        self.wifi_ok = True
+        self.rodar(c, 1)
+        v = [q['v'] for q in self.cliente.recebidos]
+        self.assertEqual(len(v), 4)
+        self.assertNotIn('sinal_wifi', v[1])
+        self.assertNotIn('sinal_wifi', v[2])
+        self.assertGreater(v[1]['sem_rede'], 0)
+        self.assertIn('sinal_wifi', v[3])
+
+    def test_token_recusado_nao_conta_como_falta_de_internet(self):
+        r = RelogioFalso()
+        self.cliente = ClienteFalso(chaves=('temp', 'sem_rede'))
+        c = self.novo(r)
+        self.rodar(c, 1)
+        self.cliente.erro_envio = ErroEnvio('token', 'token inválido', 403)
+        self.rodar(c, 3)
+        self.cliente.erro_envio = None
+        self.rodar(c, 4)                               # confere de novo em ~29 min e entrega
+        v = [q['v'] for q in self.cliente.recebidos]
+        self.assertEqual(len(v), 8)
+        self.assertTrue(all(x['sem_rede'] == 0 for x in v))   # o app respondia: a internet estava ok
+
     def test_leituras_antes_do_relogio_ganham_a_hora_certa(self):
         r = RelogioFalso(unix_real=1798000000, epoca=946684800, ja_certo=False)
         ntptime.falhar = True

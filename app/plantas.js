@@ -50,7 +50,7 @@ export const PLANTAS = {
 };
 
 const ROTULO_GRANDEZA = { umidade_solo: 'Solo', temperatura: 'Temperatura', umidade_ar: 'Umidade do ar', pressao: 'Pressão', luz: 'Luz' };
-const DECIMAIS = { umidade_solo: 0, temperatura: 1, umidade_ar: 0, pressao: 1, luz: 0 };
+const DECIMAIS = { umidade_solo: 0, temperatura: 1, umidade_ar: 0, pressao: 1, luz: 0, sinal_wifi: 0, latencia: 0, sem_rede: 0 };
 const fmtDiaHora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtDia = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
 const fmtSemana = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' });
@@ -104,11 +104,17 @@ async function buscar(chaveCache, fn) {
 
 export function limparCache() { cache.clear(); }
 
+// Leituras de saúde da placa (Wi-Fi, envio, conexão): são do Vigia e da Internet.
+export const SAUDE = new Set(['sinal_wifi', 'latencia', 'sem_rede']);
+
 async function painel(ctx, chave) {
-  return buscar(`painel|${ctx.S.casaId}|${chave}`, async () => ctx.ok(await ctx.sb.rpc('painel_planta', { p_casa: ctx.S.casaId, p_projeto: chave })));
+  return buscar(`painel|${ctx.S.casaId}|${chave}`, async () => {
+    const p = ctx.ok(await ctx.sb.rpc('painel_planta', { p_casa: ctx.S.casaId, p_projeto: chave }));
+    return { ...p, sensores: (p.sensores || []).filter((s) => !SAUDE.has(s.grandeza)) };
+  });
 }
 
-async function serie(ctx, sensorId, dias, passoMin) {
+export async function serie(ctx, sensorId, dias, passoMin) {
   if (!sensorId) return [];
   return buscar(`serie|${sensorId}|${dias}|${passoMin}`, async () => {
     const desde = new Date(Date.now() - dias * DIA).toISOString();
@@ -194,7 +200,7 @@ function diasDeLuz(pLuz) {
   return luzDiaria(pLuz, { passoMin: 10 }).filter((d) => d.dia === hoje || d.cobertura >= 0.5);
 }
 
-function miniCard(ctx, { titulo, valor, unidade, detalhe, origem, cor }) {
+export function miniCard(ctx, { titulo, valor, unidade, detalhe, origem, cor }) {
   const { el } = ctx;
   return el('div', { class: 'mini-card' },
     el('span', { class: 'mini' }, titulo),
@@ -219,12 +225,12 @@ function quandoAproximado(t) {
   return `${fmtDia.format(new Date(t))}, perto das ${h}h`;
 }
 
-function cartao(ctx, titulo, ...filhos) {
+export function cartao(ctx, titulo, ...filhos) {
   const { el } = ctx;
   return el('section', { class: 'card' }, titulo ? el('h2', { style: 'font-size:17px' }, titulo) : null, ...filhos);
 }
 
-const explicacao = (ctx, texto) => ctx.el('p', { class: 'texto-suave', style: 'margin:0' }, texto);
+export const explicacao = (ctx, texto) => ctx.el('p', { class: 'texto-suave', style: 'margin:0' }, texto);
 
 function equacao(ctx, ...partes) {
   return ctx.el('div', { class: 'equacao' }, ...partes);

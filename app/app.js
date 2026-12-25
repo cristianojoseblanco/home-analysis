@@ -1,12 +1,16 @@
 // Home Analysis — app (PWA)
 // Telas: login, primeira casa, Início, Fora de casa, Quarto, Encomendas, Banho,
-// Plantas (plantas.js), Placas (plantas.js) e Perfil.
+// Plantas e Placas (plantas.js), Estação do tempo e Guarda-chuva (estacao.js),
+// Vigia e Internet (vigia.js) e Perfil (com os avisos, avisos.js).
 // Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, DIAS_LIMPEZA_SOS } from './config.js';
 import { telaPlanta, telaPlacas, PLANTAS, chegouNovidade } from './plantas.js';
 import { chipOrigem, fmt } from './graficos.js';
+import { telaEstacao, telaGuardaChuva } from './estacao.js';
+import { telaVigia, telaInternet } from './vigia.js';
+import { cartaoAvisos, renovarInscricao } from './avisos.js';
 
 // ---------------------------------------------------------------------
 // Utilitários de interface
@@ -114,8 +118,8 @@ const CATALOGO = [
   { chave: 'nobreak', nome: 'Nobreak de 12 V', tipo: 'Casa', img: 'nobreak', status: 'Em breve · ESP32', automacao: true },
   { chave: 'alarme', nome: 'Alarme residencial', tipo: 'Segurança', img: 'alarme', status: 'Em breve · ESP32', automacao: true },
   { chave: 'radar', nome: 'Presença por radar', tipo: 'Casa', img: 'radar', status: 'Em breve · ESP32', automacao: true },
-  { chave: 'guarda_chuva', nome: 'Lembrete de guarda-chuva', tipo: 'Casa', img: 'guarda_chuva', status: 'Em breve · ESP32', automacao: true },
-  { chave: 'vigia', nome: 'Vigia dos dispositivos', tipo: 'Casa', img: 'vigia', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'guarda_chuva', nome: 'Lembrete de guarda-chuva', tipo: 'Casa', img: 'guarda_chuva', rota: '#/guarda-chuva', status: 'Em breve', automacao: true },
+  { chave: 'vigia', nome: 'Vigia dos dispositivos', tipo: 'Casa', img: 'vigia', rota: '#/vigia', status: 'Em breve · ESP32', automacao: true },
   { chave: 'servidor', nome: 'Servidor central', tipo: 'Casa', img: 'servidor', status: 'Em breve · mini PC', automacao: true },
   { chave: 'wifi', nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32', automacao: true },
   { chave: 'estroboscopio', nome: 'Estroboscópio', tipo: 'Ciência', img: 'estroboscopio', status: 'Em breve · ESP32', automacao: true },
@@ -136,7 +140,7 @@ const CATALOGO = [
   { chave: 'fotossintese', nome: 'Fotossíntese em caixa fechada', tipo: 'Ciência', img: 'fotossintese', status: 'Em breve · ESP32', automacao: true },
   { chave: 'magnetometro', nome: 'Magnetômetro (tempestades solares)', tipo: 'Ciência', img: 'magnetometro', status: 'Em breve · ESP32', automacao: true },
   { chave: 'luz_micro', nome: 'Velocidade da luz no micro-ondas', tipo: 'Ciência', img: 'luz_micro', status: 'Em breve' },
-  { chave: 'estacao', nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'estacao', nome: 'Estação do tempo', tipo: 'Ciência', img: 'estacao', rota: '#/estacao', status: 'Em breve · ESP32', automacao: true },
   { chave: 'sismografo', nome: 'Sismógrafo', tipo: 'Ciência', img: 'sismografo', status: 'Em breve · ESP32', automacao: true },
   { chave: 'rega', nome: 'Rega automática', tipo: 'Plantas', img: 'rega', status: 'Em breve · ESP32', automacao: true },
   { chave: 'horta', nome: 'Horta medicinal', tipo: 'Plantas', img: 'horta', status: 'Em breve' },
@@ -158,7 +162,7 @@ const CATALOGO = [
   { chave: 'microscopio', nome: 'Microscopia de folhas', tipo: 'Plantas', img: 'microscopio', status: 'Em breve' },
   { chave: 'pilha_planta', nome: 'Pilha de planta', tipo: 'Plantas', img: 'pilha_planta', status: 'Em breve' },
   { chave: 'nfc', nome: 'Etiquetas NFC de tarefas', tipo: 'Casa', img: 'nfc', status: 'Em breve · NFC', automacao: true },
-  { chave: 'internet', nome: 'Monitor da internet', tipo: 'Casa', img: 'internet', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'internet', nome: 'Monitor da internet', tipo: 'Casa', img: 'internet', rota: '#/internet', status: 'Em breve · ESP32', automacao: true },
 ];
 const ROTA_PROJETO = Object.fromEntries(CATALOGO.filter((p) => p.rota).map((p) => [p.rota, p.chave]));
 const ESTADOS = { ativo: 'Ativo', implementando: 'Implementando', em_breve: 'Em breve', parado: 'Parado' };
@@ -241,6 +245,7 @@ async function carregarContexto() {
   await carregarMoradores();
   await carregarProjetos();
   assinarTempoReal();
+  renovarInscricao(ctx);
 }
 
 async function carregarMoradores() {
@@ -254,10 +259,20 @@ async function carregarMoradores() {
 // Projetos que posso ver nesta casa. O dono registra os cards novos do
 // catálogo. Se a tabela ainda não existir (SQL 008 não aplicado), mostra tudo.
 const sincronizadas = new Set();
+// Configuração que o banco precisa do catálogo das plantas: o limiar de rega
+// (para o aviso "Hora de regar") e como chamar a planta no aviso.
+const CONFIG_PROJETOS = Object.entries(PLANTAS).map(([chave, p]) => ({
+  chave, config: { limiar_rega: p.limiar, nome_aviso: `${p.artigo} ${p.nome.toLowerCase()}` },
+}));
 async function carregarProjetos() {
   if (!S.casaId) { S.projetos = {}; return; }
-  const ler = () => sb.from('projetos').select('chave, estado, automacao, liberado_membros').eq('casa_id', S.casaId);
+  let comConfig = true;
+  const ler = () => sb.from('projetos').select(comConfig ? 'chave, estado, automacao, liberado_membros, config' : 'chave, estado, automacao, liberado_membros').eq('casa_id', S.casaId);
   let { data, error } = await ler();
+  if (error && /config/i.test(error.message || '')) {   // sem o SQL 013
+    comConfig = false;
+    ({ data, error } = await ler());
+  }
   if (error) { S.projetos = null; return; }
   if (ehDono() && !sincronizadas.has(S.casaId)) {
     sincronizadas.add(S.casaId);
@@ -267,6 +282,11 @@ async function carregarProjetos() {
       const { error: e2 } = await sb.rpc('sincronizar_projetos', { p_casa: S.casaId, p_itens: CATALOGO.map((p) => ({ chave: p.chave, automacao: Boolean(p.automacao), estado: p.rota && !p.status ? 'ativo' : 'em_breve' })) });
       if (!e2) ({ data } = await ler());
     }
+    const falta = comConfig && CONFIG_PROJETOS.some((c) => {
+      const d = data.find((x) => x.chave === c.chave);
+      return d && Object.entries(c.config).some(([k, v]) => d.config?.[k] !== v);
+    });
+    if (falta) sb.rpc('configurar_projetos', { p_casa: S.casaId, p_itens: CONFIG_PROJETOS }).then(() => {}, () => {});
   }
   S.projetos = Object.fromEntries((data || []).map((p) => [p.chave, p]));
 }
@@ -322,7 +342,12 @@ async function render() {
     else if (!S.vinculos.length) tela = telaSemCasa();
     else {
       const rota = location.hash || '#/inicio';
-      const telas = { '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho, '#/perfil': telaPerfil, '#/placas': () => telaPlacas(ctx) };
+      const telas = {
+        '#/inicio': telaInicio, '#/fora': telaFora, '#/quarto': telaQuarto, '#/encomendas': telaEncomendas, '#/banho': telaBanho,
+        '#/perfil': telaPerfil, '#/placas': () => telaPlacas(ctx),
+        '#/estacao': () => telaEstacao(ctx), '#/guarda-chuva': () => telaGuardaChuva(ctx),
+        '#/vigia': () => telaVigia(ctx), '#/internet': () => telaInternet(ctx),
+      };
       const planta = rota.match(/^#\/planta\/([a-z0-9_]+)$/);
       if (planta) telas[rota] = () => telaPlanta(ctx, planta[1]);
       tela = await (vePagina(rota) && telas[rota] || telaInicio)();
@@ -1255,6 +1280,8 @@ async function telaPerfil() {
   await carregarMoradores();
   const v = vinculoAtual();
   const admin = ehAdmin();
+  let avisos = null;
+  try { avisos = await cartaoAvisos(ctx); } catch (e) { console.error(e); }
 
   const nomeIn = el('input', { class: 'input', value: S.perfil?.nome || '', maxlength: '40' });
   const emailIn = el('input', { class: 'input', type: 'email', placeholder: 'email@da.pessoa', required: true });
@@ -1295,6 +1322,8 @@ async function telaPerfil() {
             el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Compartilhar minhas saídas e chegadas'),
             el('span', { class: 'mini' }, `Nesta casa (${v?.casas?.nome || ''}). O SOS aparece para todos que têm o Fora de casa.`)),
           interruptor)),
+
+      avisos,
 
       admin && S.projetos ? secaoAcesso() : null,
 
@@ -1374,6 +1403,11 @@ async function iniciar() {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // tocou num aviso com o app aberto: vai para a tela do aviso
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const url = e.data && e.data.tipo === 'abrir' ? String(e.data.url || '') : '';
+    if (/^#\/[a-z0-9/_-]*$/.test(url)) ir(url);
+  });
 }
 
 iniciar();

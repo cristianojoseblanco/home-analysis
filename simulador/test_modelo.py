@@ -90,9 +90,20 @@ class TestFaixasFisicas(unittest.TestCase):
         valores = [dli[d] for d in dias]
         self.assertTrue(4 < min(valores) and max(valores) < 22, valores)
 
-    def test_rede_perde_poucos_quadros(self):
+    def test_so_a_falta_de_energia_perde_quadros(self):
         perdidos = 1 - len(self.quadros) / len(self.passos)
-        self.assertTrue(0.003 < perdidos < 0.08, perdidos)
+        self.assertTrue(0.0005 < perdidos < 0.03, perdidos)
+        for p in self.passos:
+            self.assertEqual(p['quadro'] is None, not p['extra']['energia'])
+
+    def test_saude_da_placa_em_faixas_reais(self):
+        for q in self.quadros:
+            v = q['v']
+            self.assertGreaterEqual(v['sem_rede'], 0)
+            if 'sinal_wifi' in v:
+                self.assertTrue(-95 <= v['sinal_wifi'] <= -45, v)
+            if 'latencia' in v:
+                self.assertTrue(300 <= v['latencia'] <= 8000, v)
 
     def test_umidade_cai_quando_esquenta(self):
         temps = [q['v']['temp'] for q in self.quadros]
@@ -146,6 +157,51 @@ class TestSolo(unittest.TestCase):
             pct = (p.seco - passo['quadro']['v']['solo_cacto']) / (p.seco - p.molhado) * 100
             erros.append(abs(pct - theta))
         self.assertLess(statistics.median(erros), 1.0)
+
+
+class TestRede(unittest.TestCase):
+    """Igual ao firmware: sem internet guarda e conta o tempo; sem energia, nada."""
+
+    @classmethod
+    def setUpClass(cls):
+        _, passos = passos_ate()
+        cls.passos = [p for p in passos if p['instante'] >= FIM - 40 * 86400]
+
+    def test_queda_de_internet_guarda_e_entrega_depois(self):
+        quedas = [p for p in self.passos if p['quadro'] and not p['extra']['internet']]
+        self.assertTrue(quedas, 'nenhuma queda longa em 40 dias: mude a semente do teste')
+        for p in quedas:
+            q = p['quadro']
+            self.assertGreater(q['entrega'], q['t'] + 300, 'guardado: chega bem depois')
+        # a partir da 2ª leitura da queda, a placa conta desde o último envio bom
+        contando = [p['quadro']['v']['sem_rede'] for p in quedas]
+        self.assertTrue(max(contando) > 1800, contando[:10])
+
+    def test_sem_rede_cresce_dentro_da_queda(self):
+        anterior = None
+        for p in self.passos:
+            q = p['quadro']
+            if q is None:
+                anterior = None
+                continue
+            if anterior is not None and anterior['v']['sem_rede'] > 0 and q['v']['sem_rede'] > 0:
+                ok_a = anterior['t'] - anterior['v']['sem_rede']
+                ok_b = q['t'] - q['v']['sem_rede']
+                self.assertLessEqual(abs(ok_a - ok_b), 30, 'mesma queda: mesmo último contato')
+            anterior = q
+
+    def test_roteador_desligado_vai_sem_sinal(self):
+        sem_wifi = [p['quadro'] for p in self.passos if p['quadro'] and not p['extra']['wifi']]
+        com_wifi = [p['quadro'] for p in self.passos if p['quadro'] and p['extra']['wifi']]
+        self.assertTrue(all('sinal_wifi' not in q['v'] for q in sem_wifi))
+        self.assertTrue(all('sinal_wifi' in q['v'] for q in com_wifi))
+
+    def test_simulador_so_manda_o_que_ja_foi_entregue(self):
+        fim = max(p['instante'] for p in self.passos if p['quadro'] and not p['extra']['internet'])
+        quadros = m.quadros_entre(PLANTAS, fim - 3 * 3600, fim)
+        self.assertTrue(all(q['entrega'] <= fim for q in quadros))
+        depois = m.quadros_entre(PLANTAS, fim - 3 * 3600, fim + 6 * 3600)
+        self.assertGreater(len([q for q in depois if q['t'] <= fim + 14]), len(quadros), 'os guardados chegam depois')
 
 
 class TestMare(unittest.TestCase):

@@ -262,3 +262,43 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .92em;
 .placa code { width: fit-content; }
 .grafico-legenda .amostra.barra { width: 14px; height: 10px; border: none; border-radius: 3px; background: var(--cor); }
 .grafico-legenda .amostra.barra.listrada { background: repeating-linear-gradient(135deg, var(--cor) 0 3px, #fff 3px 5px); box-shadow: inset 0 0 0 1px var(--cor); }
+
+/* ---- Avisos, Estação do tempo, Guarda-chuva, Vigia e Internet (013) ---- */
+.card .mini-card { background: var(--fundo); }
+.subtitulo { font-family: 'Sora', sans-serif; font-size: 14px; font-weight: 600; margin: 6px 0 0; }
+.lista-toggles { display: flex; flex-direction: column; gap: 14px; }
+.pilula-estado { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: #EFEAE4; color: var(--suave); }
+.pilula-estado .ponto { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.pilula-estado.ligado, .pilula-estado.ok { background: var(--verde-fundo); color: var(--verde); }
+.pilula-estado.alerta { background: #FBE3E6; color: var(--vermelho); }
+.aviso-instalar { display: flex; flex-direction: column; gap: 4px; background: var(--roxo-fundo); color: #3D2A66; border-radius: 14px; padding: 12px 14px; font-size: 13px; line-height: 1.45; }
+.aviso-suave { margin: 0; background: var(--ambar-fundo); color: var(--ambar); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+.texto-ficticio { color: var(--ficticio); }
+.link.perigo { color: var(--vermelho); }
+.linha-titulo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.destaque-linha { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.letra-zambretti { font-family: 'Sora', sans-serif; font-size: 26px; font-weight: 700; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--escuro); color: #fff; align-self: center; }
+.cartao-chuva { border: 1.5px solid transparent; }
+
+.faixa-horas { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--suave); }
+.faixa-horas-linha { display: grid; grid-template-columns: 38px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.faixa-horas-linha.cabeca .marca { grid-row: 1; text-align: left; }
+.faixa-horas-linha .dia { grid-column: 1; grid-row: 1; }
+.faixa-horas .celula { height: 13px; border-radius: 3px; background: #EFEAE4; display: block; }
+.faixa-horas .celula.cheia { background: #4FA06F; }
+.faixa-horas .celula.parte { background: #F0C27A; }
+.faixa-horas .celula.vazia { background: #E2566A; }
+.faixa-horas .celula.agora { background: #D8E9DE; }
+.faixa-horas .celula.antes, .faixa-horas .celula.fora { background: transparent; box-shadow: inset 0 0 0 1px #E4DBD0; }
+.faixa-horas-legenda { display: flex; gap: 12px; margin-top: 4px; }
+.faixa-horas-legenda > span { display: inline-flex; align-items: center; gap: 5px; }
+.faixa-horas-legenda .celula { width: 13px; }
+
+.tabela-dias { display: flex; flex-direction: column; gap: 6px; }
+.linha-dia { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; background: var(--fundo); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.linha-dia .dia { font-weight: 600; text-transform: capitalize; }
+.linha-dia .tempo { color: var(--suave); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linha-dia .temps { font-family: 'Sora', sans-serif; font-weight: 600; }
+.linha-dia .chuva { color: var(--azul); font-weight: 600; font-size: 13px; min-width: 42px; text-align: right; }
+.linha-dia .chuva.forte { color: #1F5FB8; }
+.campo > span.mini { font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 400; color: var(--suave); }

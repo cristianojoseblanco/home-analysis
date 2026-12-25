@@ -74,6 +74,10 @@ const meiaNoiteLocal = (t) => Math.floor((t - 3 * HORA) / DIA) * DIA + 3 * HORA;
 function marcasX(xmin, xmax, modo) {
   const span = xmax - xmin;
   const lista = [];
+  if (modo === 'hora_do_dia') {                 // um dia médio: t = hora × 1 h
+    for (let h = 0; h <= 24; h += 3) if (h * HORA >= xmin && h * HORA <= xmax) lista.push({ t: h * HORA, rotulo: `${h}h` });
+    return lista;
+  }
   if (modo === 'horas') {                       // eixo relativo (horas desde um início)
     const passoH = span / HORA <= 72 ? 12 : span / HORA <= 240 ? 24 : 48;
     for (let h = Math.ceil(xmin / HORA / passoH) * passoH; h * HORA <= xmax; h += passoH) {
@@ -237,7 +241,7 @@ export function grafico(opcoes) {
     const pts = s.pontos.filter(([, y]) => Number.isFinite(y));
     if (s.tipo === 'pontos') {
       const g = svg('g', { fill: cor, 'fill-opacity': s.origem === 'simulado' ? 0.55 : 0.8 });
-      for (const [t, y] of pts) g.append(svg('circle', { cx: X(t).toFixed(1), cy: Y(y).toFixed(1), r: 1.7 }));
+      for (const [t, y] of pts) g.append(svg('circle', { cx: X(t).toFixed(1), cy: Y(y).toFixed(1), r: s.raio || 1.7 }));
       plot.append(g);
       continue;
     }
@@ -287,7 +291,7 @@ export function grafico(opcoes) {
       const tx = X(p0[0]);
       linha.setAttribute('x1', tx); linha.setAttribute('x2', tx);
       bolinhas.replaceChildren();
-      const linhas = [eixoX === 'horas' ? `${fmt(p0[0] / HORA, 0)} h depois` : fmtDataHora.format(p0[0])];
+      const linhas = [eixoX === 'horas' ? `${fmt(p0[0] / HORA, 0)} h depois` : eixoX === 'hora_do_dia' ? `${fmt(p0[0] / HORA, 0)}h` : fmtDataHora.format(p0[0])];
       for (const s of series) {
         if (!s.pontos.length || s.semDica) continue;
         const p = perto(s.pontos, p0[0]);

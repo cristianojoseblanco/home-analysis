@@ -1,4 +1,5 @@
-# Testes automáticos: simulador (Python), contas da ciência do app (JavaScript) e firmware das placas.
+# Testes automáticos: simulador (Python), contas do app (JavaScript), firmware
+# das placas e a função de avisos (tipos e criptografia).
 name: Testes
 
 on:
@@ -12,7 +13,7 @@ permissions:
 jobs:
   testes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,7 +21,7 @@ jobs:
           node-version: '20'
       - name: Simulador (Python)
         run: python3 -m unittest discover -s simulador -v
-      - name: Ciência do app (JavaScript)
+      - name: Contas do app (JavaScript)
         run: node --test testes/*.test.mjs
       - name: Firmware das placas (Python, hardware falso)
         run: python3 -m unittest discover -s testes/firmware -v
@@ -30,3 +31,12 @@ jobs:
           for f in firmware/comum/*.py firmware/plantas/*.py; do
             python3 -m mpy_cross -o /tmp/teste.mpy "$f"
           done
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Função de avisos (tipos)
+        run: deno check supabase/functions/notificar/index.ts
+      - name: Função de avisos (criptografia conferida por outra implementação)
+        run: |
+          pip install --quiet http-ece cryptography
+          python3 testes/push/teste_cifra.py

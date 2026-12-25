@@ -31,6 +31,18 @@ dias) e seguem quando a conexão volta. Leituras feitas antes de o relógio ser
 acertado ganham a hora certa depois. Se um sensor some, os outros continuam
 valendo e a placa procura de novo o que faltou.
 
+Junto de cada leitura vai a **saúde da placa** (se o app tiver esses
+sensores, o que vale para toda placa desde o SQL 013):
+
+- `sinal_wifi`: força do sinal em dBm (só quando está no Wi-Fi);
+- `latencia`: quanto durou o último envio que deu certo, em ms;
+- `sem_rede`: há quantos segundos não consegue falar com o app (0 = falando).
+
+Com isso o app sabe o que aconteceu numa parada: buraco nas medidas = faltou
+energia; medidas guardadas com `sem_rede` > 0 = faltou internet (e, com o
+sinal do Wi-Fi presente, foi a internet e não a rede da casa); `sem_rede` = 0
+sem nada chegando = o app recusou (token trocado ou placa pausada).
+
 Proteções:
 
 - só manda para placa **real**: com token de placa simulada, recusa (e o banco

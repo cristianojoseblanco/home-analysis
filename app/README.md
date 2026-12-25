@@ -5,10 +5,18 @@ PWA do Home Analysis: HTML, CSS e JavaScript puro + Supabase. Sem etapa de build
 | Arquivo | O que é |
 |---|---|
 | `index.html` | Página única do app |
-| `app.js` | Telas (login, Início, Fora de casa, Quarto, Perfil) e acesso ao Supabase |
+| `app.js` | Telas (login, Início, Fora de casa, Quarto, Encomendas, Banho, Perfil) e acesso ao Supabase |
+| `plantas.js` | Páginas das plantas e das placas |
+| `estacao.js` | Estação do tempo e Lembrete de guarda-chuva |
+| `vigia.js` | Vigia dos dispositivos e Monitor da internet |
+| `avisos.js` | Avisos no celular (Web Push): ligar em cada aparelho, preferências, últimos avisos |
+| `ciencia.js`, `atmosfera.js` | Contas (solo, secagem com o tempo, frentes frias, maré atmosférica), testadas em `testes/` |
+| `guarda_chuva.js` | Regra do guarda-chuva; a mesma roda na função de avisos do Supabase |
+| `previsao.js` | Previsão do tempo do Open-Meteo (cache de 1 hora) |
+| `graficos.js` | Gráficos em SVG (dado fictício sempre tracejado, listrado e com marca d'água) |
 | `styles.css` | Visual (cores, cards, botões) |
 | `config.js` | Project URL e chave **pública** do Supabase |
-| `sw.js`, `manifest.webmanifest`, `icons/` | Para instalar na tela de início do celular |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Para instalar na tela de início do celular, e receber os avisos |
 
 Publicado automaticamente no GitHub Pages pelo workflow `.github/workflows/pages.yml`
 sempre que algo em `app/` muda na `main`.

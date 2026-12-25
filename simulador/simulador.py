@@ -104,7 +104,7 @@ def plantas_e_chaves(config: dict) -> tuple:
     """Das chaves da placa, quais plantas simular e quais leituras mandar."""
     chaves = [s['chave'] for s in config.get('sensores', [])]
     plantas = [c[len('solo_'):] for c in chaves if c.startswith('solo_')]
-    conhecidas = {'temp', 'umid', 'press', 'luz'} | {f'solo_{p}' for p in plantas}
+    conhecidas = {'temp', 'umid', 'press', 'luz', 'sinal_wifi', 'latencia', 'sem_rede'} | {f'solo_{p}' for p in plantas}
     desconhecidas = [c for c in chaves if c not in conhecidas]
     return plantas, set(chaves) & conhecidas, desconhecidas
 

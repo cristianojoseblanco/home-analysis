@@ -3,7 +3,10 @@
 Finge ser a placa ESP32 das plantas num vaso de varanda em São Bernardo do
 Campo: luz pela posição do Sol e pelas nuvens, temperatura, umidade do ar pelo
 ponto de orvalho, pressão com maré atmosférica e frentes frias, e o solo de
-cada planta secando entre as regas.
+cada planta secando entre as regas. A rede também é imitada: sem internet a
+placa segue medindo, guarda e entrega depois (contando há quanto tempo está
+sem falar com o app); sem energia, não mede nada. Junto vão o sinal do Wi-Fi
+e o tempo de cada envio, como no firmware.
 
 Tudo é determinístico: a mesma semente gera sempre o mesmo valor para o mesmo
 instante. Por isso o simulador pode rodar a cada 15 minutos reenviando as
@@ -234,6 +237,7 @@ class Simulador:
         self.rng_nuvem = random.Random(f'{semente}-nuvem')
         self.rng_sensor = random.Random(f'{semente}-sensor')
         self.rng_rede = random.Random(f'{semente}-rede')
+        self.rng_saude = random.Random(f'{semente}-saude')
         self.solos = [Solo(nome, PLANTAS.get(nome, PLANTA_GENERICA), PLANTAS.get(nome, PLANTA_GENERICA).inicial,
                            random.Random(f'{semente}-solo-{nome}'), random.Random(f'{semente}-ruido-{nome}'))
                       for nome in sorted(set(plantas))]
@@ -246,7 +250,14 @@ class Simulador:
         self._ou_nuvem = 0.0
         self._calor_caixa = 0.0
         self._frio_chuva = 0.0
-        self._fora_ate = 0.0
+        self._fora_ate = 0.0          # sem internet até aqui
+        self._wifi_caiu = False       # nessa queda, o roteador também caiu (sem Wi-Fi)?
+        self._sem_energia_ate = 0.0   # placa desligada até aqui
+        self._religou = False
+        self._falando = True          # o último envio deu certo?
+        self._ultimo_ok = float(INICIO)
+        self._latencia = None         # duração do último envio que deu certo (ms)
+        self._guardados: list = []    # quadros esperando a internet voltar
         self.t = INICIO - PASSO_S
 
     # -- tempo dia a dia ----------------------------------------------------
@@ -359,19 +370,60 @@ class Simulador:
                 bruto += sinal * tamanho
             v[f'solo_{solo.nome}'] = int(limitar(round(bruto), 0, 4095))
 
-        # rede: quedas de Wi-Fi (longas e curtas) e atraso de alguns segundos na leitura
+        # rede: quedas de internet (longas e curtas) e atraso de alguns segundos na leitura
         rr = self.rng_rede
         cai_longo = rr.random() < 0.04 / 144
         duracao = rr.uniform(40 * 60, 5 * 3600)
         cai_curto = rr.random() < 0.007
         atraso = rr.randint(1, 14)
+        # saúde: energia, Wi-Fi e tempo de envio (sorteados sempre na mesma ordem)
+        rh = self.rng_saude
+        falta_energia = rh.random() < 0.10 / 144                       # a elétrica da casa: ~1 vez a cada 10 dias
+        dur_energia = rh.uniform(10 * 60, 3 * 3600)
+        roteador = rh.random() < 0.3                                   # na queda, o roteador também desligou?
+        rssi = (-63.0 - 2.0 * math.cos(2 * math.pi * (h_local - 3.0) / 24) + rh.gauss(0, 1.5)
+                + (-9.0 if rh.random() < 0.01 else 0.0))               # à noite tem mais interferência
+        latencia = 1100.0 * math.exp(rh.gauss(0, 0.22)) * (3.0 if rh.random() < 0.03 else 1.0)
         if cai_longo:
+            if t >= self._fora_ate:
+                self._wifi_caiu = roteador
             self._fora_ate = max(self._fora_ate, t + duracao)
+        if falta_energia:
+            self._sem_energia_ate = max(self._sem_energia_ate, t + dur_energia)
+
+        sem_internet = t < self._fora_ate
         extra = {'nebulosidade': neb, 'elevacao_sol': el, 'fator_et': fator, 'ghi': ghi,
-                 'temp': temp, 'ur': ur, 'umidade_solo_real': {s.nome: s.theta for s in self.solos}}
-        if t < self._fora_ate or cai_curto:
+                 'temp': temp, 'ur': ur, 'umidade_solo_real': {s.nome: s.theta for s in self.solos},
+                 'energia': t >= self._sem_energia_ate, 'internet': not sem_internet,
+                 'wifi': not (sem_internet and self._wifi_caiu)}
+        if t < self._sem_energia_ate:              # desligada: não mede; ao voltar, reinicia
+            self._religou = True
             return {'instante': t, 'quadro': None, 'extra': extra}
-        return {'instante': t, 'quadro': {'t': int(t) + atraso, 'v': v}, 'extra': extra}
+
+        t_quadro = int(t) + atraso
+        consegue = not sem_internet and not cai_curto
+        if self._religou:                          # acabou de ligar: confere o app antes de medir
+            self._religou = False
+            self._falando = consegue
+            self._ultimo_ok = float(t_quadro)
+        v['sem_rede'] = 0 if self._falando else int(t_quadro - self._ultimo_ok)
+        if extra['wifi']:
+            v['sinal_wifi'] = int(round(rssi))
+        if self._latencia is not None:
+            v['latencia'] = self._latencia
+        quadro = {'t': t_quadro, 'v': v, 'entrega': None}
+        self._guardados.append(quadro)
+        if consegue:                               # entrega este e tudo o que estava guardado
+            lotes = (len(self._guardados) + 47) // 48  # o firmware manda de 48 em 48
+            for q in self._guardados:
+                q['entrega'] = t_quadro + 2 * lotes
+            self._guardados = []
+            self._falando = True
+            self._ultimo_ok = t_quadro + 2.0 * lotes
+            self._latencia = int(round(latencia))
+        else:
+            self._falando = False
+        return {'instante': t, 'quadro': quadro, 'extra': extra}
 
     def ate(self, fim: float):
         """Gera todos os passos depois do último gerado até `fim` (inclusive)."""
@@ -381,10 +433,13 @@ class Simulador:
 
 
 def quadros_entre(plantas: list, desde: float, ate: float, semente: int = SEMENTE) -> list:
-    """Quadros da placa entre `desde` e `ate` (segundos desde 1970), sem os perdidos na rede."""
+    """Quadros medidos entre `desde` e `ate` (segundos desde 1970) que a placa já
+    tinha conseguido entregar até `ate`. Medidos durante uma queda de internet
+    ainda sem fim ficam de fora (chegam numa próxima rodada); os da falta de
+    energia não existem."""
     sim = Simulador(plantas, semente)
-    saida = []
+    medidos = []
     for passo in sim.ate(ate):
         if passo['instante'] >= desde and passo['quadro'] is not None:
-            saida.append(passo['quadro'])
-    return saida
+            medidos.append(passo['quadro'])
+    return [q for q in medidos if q['entrega'] is not None and q['entrega'] <= ate]

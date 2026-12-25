@@ -1,0 +1,62 @@
+# Publica a função de avisos (supabase/functions/notificar) no Supabase.
+#
+# Precisa de um segredo do repositório: SUPABASE_ACCESS_TOKEN (crie em
+# https://supabase.com/dashboard/account/tokens e guarde em Settings →
+# Secrets and variables → Actions). Sem ele, este passo só avisa e não faz
+# nada. A função roda com a verificação de JWT desligada: quem chama é o
+# banco (pg_net), com um segredo próprio guardado em privado.config.
+name: Publicar função de avisos
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'app/guarda_chuva.js'
+      - '.github/workflows/funcoes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: funcoes
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mesma regra do guarda-chuva no app e na função
+        run: cmp app/guarda_chuva.js supabase/functions/notificar/guarda_chuva.js
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Conferir tipos
+        run: deno check supabase/functions/notificar/index.ts
+      - name: Conferir o segredo
+        id: segredo
+        env:
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::SUPABASE_ACCESS_TOKEN não configurado: a função não foi publicada. Veja supabase/README.md (013)."
+            echo "tem=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "tem=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: supabase/setup-cli@v1
+        if: steps.segredo.outputs.tem == 'sim'
+        with:
+          version: latest
+      - name: Publicar no Supabase
+        if: steps.segredo.outputs.tem == 'sim'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          # o projeto sai do endereço público em app/config.js
+          PROJETO=$(grep -oE 'https://[a-z0-9]+\.supabase\.co' app/config.js | head -1 | sed -E 's#https://([a-z0-9]+)\.supabase\.co#\1#')
+          echo "Projeto: $PROJETO"
+          supabase functions deploy notificar --project-ref "$PROJETO" --no-verify-jwt --use-api

@@ -25,9 +25,24 @@ Cada planta tem o seu ritmo: o cacto é regado a cada ~2 semanas, a babosa
 também, a erva-baleeira a cada 3–4 dias.
 
 Também imita os defeitos de uma placa real: ruído nos sensores, picos
-isolados de interferência no solo, alguns segundos de atraso na leitura e
-quedas de Wi-Fi (algumas leituras soltas e, de vez em quando, horas seguidas
-sem dado). Assim o app aprende a lidar com dados imperfeitos.
+isolados de interferência no solo e alguns segundos de atraso na leitura. E a
+rede, como o firmware:
+
+| Leitura | Chave | Como é gerada |
+|---|---|---|
+| Sinal do Wi-Fi | `sinal_wifi` | Perto de −63 dBm, um pouco pior à noite (interferência), com quedas raras de ~9 dB. Some quando o roteador está desligado. |
+| Tempo de envio | `latencia` | Perto de 1,1 s (a conexão segura do ESP32), às vezes 3 vezes mais. |
+| Sem conexão há | `sem_rede` | 0 quando a placa está falando com o app; numa queda, os segundos desde o último envio que deu certo. |
+
+- **Queda de internet** (uma a cada ~25 dias, de 40 min a 5 h, e falhas
+  soltas de um envio): a placa segue medindo e guarda; as leituras chegam
+  quando a internet volta (o simulador só manda o que a placa "já teria
+  entregue"). Em 3 de cada 10 quedas, o roteador também desligou (sem Wi-Fi).
+- **Falta de energia** (uma a cada ~10 dias, de 10 min a 3 h): nenhuma leitura
+  nesse tempo, como a placa desligada.
+
+Assim o app aprende a lidar com dados imperfeitos, e o Vigia e o Monitor da
+internet têm o que mostrar antes da placa de verdade chegar.
 
 ## Determinístico
 

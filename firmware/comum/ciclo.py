@@ -8,6 +8,13 @@
 #   5. entrega o que estiver pendente, do mais antigo para o mais novo.
 # Sem internet, as leituras vão para a fila no arquivo e seguem depois.
 #
+# Junto de cada leitura vai a saúde da placa (se o app tiver esses sensores):
+#   sinal_wifi: força do sinal em dBm (só quando está no Wi-Fi);
+#   latencia:   quanto durou o último envio que deu certo, em ms;
+#   sem_rede:   há quantos segundos não consegue falar com o app (0 = falando).
+# É assim que o app separa "faltou internet" (a placa seguiu medindo e
+# guardou) de "faltou energia" (a placa não mediu nada).
+#
 # Serve para qualquer placa: quem sabe ler os sensores é o objeto `sensores`
 # (com os métodos ler() e chaves()), que cada placa traz na sua pasta.
 
@@ -27,6 +34,7 @@ except ImportError:
 
 HORA = 3600
 ENTREGA = ('ok', 'sem_rede')  # estados em que vale tentar entregar
+SAUDE = ('sinal_wifi', 'latencia', 'sem_rede')  # leituras que a própria placa faz de si
 
 
 class Ciclo:
@@ -51,6 +59,10 @@ class Ciclo:
         self.ciclos = 0
         self.entregues = 0
         self._avisos = {}
+        self.inicio = relogio.mono()
+        self.falando = False      # o último contato com o app deu certo?
+        self.ultimo_ok = None     # quando foi (relogio.mono())
+        self.latencia_ms = None   # duração do último envio que deu certo
 
     # ------------------------------------------------------------------ partida
     def iniciar(self):
@@ -134,6 +146,7 @@ class Ciclo:
             log('Wi-Fi conectado' + (' (sinal %d dBm)' % s if s is not None else '') + '.')
             self._avisos.pop('wifi', None)
         else:
+            self.falando = False
             self._aviso('wifi', 'Não conectou no Wi-Fi "%s". Confira nome e senha no secrets.py; '
                                 'a rede tem que ser de 2,4 GHz.' % self.seg.WIFI_REDE)
         return ok
@@ -167,6 +180,7 @@ class Ciclo:
         if not isinstance(c, dict):
             log('Resposta estranha do app ao conferir a placa:', c)
             return
+        self._contato_ok()
         if c.get('origem') != 'real':
             self.estado = 'origem'
             self._aviso('origem', 'Este token é de uma placa SIMULADA no app. O firmware só manda para placa '
@@ -191,7 +205,7 @@ class Ciclo:
         self.proxima_config = relogio.mono() + 24 * HORA
 
     def _conferir_chaves(self):
-        temos = self.sensores.chaves()
+        temos = set(self.sensores.chaves()) | set(SAUDE)
         for k in sorted(self.chaves):
             if k not in temos:
                 log('O app tem o sensor %s, mas esta placa não o mede (confira o SOLO no config.py).' % k)
@@ -209,9 +223,26 @@ class Ciclo:
             self._aviso('nada', 'Nenhum sensor respondeu nesta leitura.')
             return None
         self._avisos.pop('nada', None)
+        self._saude(v)
         if relogio.sincronizado():
             return {'t': relogio.agora_unix(), 'v': v}
         return {'r': relogio.agora(), 'v': v}
+
+    def _saude(self, v):
+        if self.falando:
+            v['sem_rede'] = 0
+        else:
+            desde = self.ultimo_ok if self.ultimo_ok is not None else self.inicio
+            v['sem_rede'] = int(relogio.mono() - desde)
+        s = wifi.sinal() if wifi.conectado() else None
+        if s is not None:
+            v['sinal_wifi'] = s
+        if self.latencia_ms is not None:
+            v['latencia'] = self.latencia_ms
+
+    def _contato_ok(self):
+        self.falando = True
+        self.ultimo_ok = relogio.mono()
 
     def _entregar(self):
         ok = True
@@ -242,6 +273,7 @@ class Ciclo:
         lote = self._filtrar(quadros)
         if not lote:
             return True
+        antes = relogio._ms()
         try:
             r = self.cliente.enviar(lote)
         except ErroEnvio as e:
@@ -250,6 +282,8 @@ class Ciclo:
                 log('Lote recusado pelo app e descartado:', e.mensagem)
                 return True
             return False
+        self.latencia_ms = max(0, relogio._dif_ms(relogio._ms(), antes))
+        self._contato_ok()
         if not isinstance(r, dict):
             r = {}
         if self.estado != 'ok':
@@ -273,6 +307,10 @@ class Ciclo:
         return True
 
     def _erro(self, e):
+        if e.tipo in ('rede', 'servidor'):
+            self.falando = False
+        else:
+            self._contato_ok()  # o app respondeu (recusou): a internet está funcionando
         if e.tipo in ('rede', 'servidor'):
             if self.estado != 'sem_rede':
                 log('Sem conexão com o app (%s). As leituras ficam guardadas.' % e.mensagem)

@@ -1,0 +1,8 @@
+# Configuração mínima para o Supabase CLI publicar a função de avisos
+# (.github/workflows/funcoes.yml). Nada aqui é segredo.
+project_id = "home-analysis"
+
+[functions.notificar]
+# quem chama a função é o banco (pg_net), com o segredo próprio guardado em
+# privado.config; por isso a verificação de JWT do Supabase fica desligada
+verify_jwt = false
