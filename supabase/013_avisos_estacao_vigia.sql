@@ -49,6 +49,9 @@ create table privado.config (
   valor         text not null,
   atualizado_em timestamptz not null default now()
 );
+-- RLS ligado e nenhuma regra: ninguém de fora lê. As funções do banco (donas
+-- da tabela) e a função de avisos (entra como dona) continuam lendo.
+alter table privado.config enable row level security;
 revoke all on privado.config from public, anon, authenticated;
 
 insert into privado.config (chave, valor) values
@@ -699,6 +702,7 @@ create table privado.alertas (
   dados jsonb not null default '{}'::jsonb,
   primary key (tipo, alvo)
 );
+alter table privado.alertas enable row level security;
 revoke all on privado.alertas from public, anon, authenticated;
 
 -- Quedas de internet contadas pela própria placa: cada leitura com
