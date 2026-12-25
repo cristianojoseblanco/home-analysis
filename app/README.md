@@ -5,11 +5,17 @@ PWA do Home Analysis: HTML, CSS e JavaScript puro + Supabase. Sem etapa de build
 | Arquivo | O que é |
 |---|---|
 | `index.html` | Página única do app |
-| `app.js` | Telas (login, Início, Fora de casa, Quarto, Encomendas, Banho, Perfil) e acesso ao Supabase |
+| `app.js` | Telas (login, Início, Fora de casa, Quarto, Encomendas, Banho, Perfil), rotas e acesso ao Supabase |
 | `plantas.js` | Páginas das plantas e das placas |
 | `estacao.js` | Estação do tempo e Lembrete de guarda-chuva |
 | `vigia.js` | Vigia dos dispositivos e Monitor da internet |
 | `avisos.js` | Avisos no celular (Web Push): ligar em cada aparelho, preferências, últimos avisos |
+| `aovivo.js`, `montagem.js` | Modo ao vivo de uma placa: sensores respondendo, dicas de fiação e a calibração do solo (mediana de 6 leituras) |
+| `wifi.js`, `radio.js` | Mapa do Wi-Fi: planta, roteador, pontos medidos, modelo log-distância e mapa de calor |
+| `ar.js`, `qualidade_ar.js` | CO₂ e qualidade do ar: faixas, noites e trocas de ar pela queda do CO₂ |
+| `relatorio.js` | Relatório do mês da casa |
+| `plano.js` | Uso do plano grátis do Supabase (só o dono) |
+| `oficiais.js`, `comparar.js` | Estação do tempo × ERA5 e INMET: viés, erro, viés por hora e a reta de correção |
 | `ciencia.js`, `atmosfera.js` | Contas (solo, secagem com o tempo, frentes frias, maré atmosférica), testadas em `testes/` |
 | `guarda_chuva.js` | Regra do guarda-chuva; a mesma roda na função de avisos do Supabase |
 | `previsao.js` | Previsão do tempo do Open-Meteo (cache de 1 hora) |

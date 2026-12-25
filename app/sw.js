@@ -2,9 +2,11 @@
 // avisos no celular (Web Push).
 // Arquivos: sempre tenta a rede primeiro (para pegar atualizações) e usa o
 // cache só se estiver sem internet. Dados do Supabase nunca são guardados aqui.
-const CACHE = 'home-analysis-v23';
+const CACHE = 'home-analysis-v24';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'plantas.js', 'graficos.js', 'ciencia.js', 'previsao.js',
   'estacao.js', 'vigia.js', 'avisos.js', 'atmosfera.js', 'guarda_chuva.js', 'config.js', 'manifest.webmanifest',
+  'aovivo.js', 'montagem.js', 'wifi.js', 'radio.js', 'ar.js', 'qualidade_ar.js', 'relatorio.js', 'plano.js',
+  'oficiais.js', 'comparar.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'img/sos.webp'];
 
 self.addEventListener('install', (e) => {

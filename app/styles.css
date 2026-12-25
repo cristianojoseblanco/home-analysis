@@ -302,3 +302,63 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .92em;
 .linha-dia .chuva { color: var(--azul); font-weight: 600; font-size: 13px; min-width: 42px; text-align: right; }
 .linha-dia .chuva.forte { color: #1F5FB8; }
 .campo > span.mini { font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 400; color: var(--suave); }
+
+/* ---------------------------------------------------------------------
+   014: modo ao vivo, mapa do Wi-Fi, ar do quarto, relatório e plano
+   --------------------------------------------------------------------- */
+.abas.meses { grid-template-columns: repeat(4, 1fr); }
+.abas.meses button { font-size: 13px; text-transform: capitalize; }
+
+/* barras de uso e de progresso */
+.barra-uso { height: 10px; border-radius: 999px; background: #EDE5DB; overflow: hidden; }
+.barra-uso span { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; }
+.uso-bloco { display: flex; flex-direction: column; gap: 6px; }
+.linha-entre { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* modo ao vivo */
+.cartao-vivo { border: 1.5px solid #9ED3B3; }
+.ponto.pulsando { animation: pulsar 1.6s ease-in-out infinite; }
+@keyframes pulsar { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .ponto.pulsando { animation: none; } }
+.lista-vivo { display: flex; flex-direction: column; gap: 8px; }
+.sensor-vivo { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; padding: 10px; border-radius: 14px; background: #F8F4EF; }
+.sensor-vivo .marca { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; background: #B9B3BF; }
+.sensor-vivo.ok .marca { background: var(--verde); }
+.sensor-vivo.estranho .marca { background: #E2B33C; }
+.sensor-vivo.calado .marca { background: var(--vermelho); }
+.sensor-vivo .meio { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sensor-vivo .nome { font-weight: 600; font-size: 14px; }
+.sensor-vivo .dica { color: #7A4A0B; }
+.sensor-vivo .valor { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; font-size: 14px; }
+.mini-linha { width: 90px; height: 24px; }
+.mini-linha polyline { fill: none; stroke: var(--azul); stroke-width: 1.6; stroke-linejoin: round; }
+.etapa { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
+.etapa .numero { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #EDE5DB; }
+.etapa.ativa .numero { background: var(--azul); color: #fff; }
+.etapa.feita .numero { background: var(--verde); color: #fff; }
+.etapa .meio { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.etapa .meio .botao { align-self: flex-start; }
+.coleta { display: flex; flex-direction: column; gap: 6px; }
+
+/* mapa do Wi-Fi */
+.planta-caixa { border-radius: 14px; overflow: hidden; background: #F6F1EA; }
+.planta-wifi { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.planta-wifi image { image-rendering: auto; }
+.legenda-sinal { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--suave); }
+.legenda-sinal .amostra { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.sinal-agora { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; }
+
+/* ar do quarto */
+.destaque-co2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.amostra-cor { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+
+/* relatório */
+.bloco-relatorio { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--borda); }
+.bloco-relatorio:first-of-type { border-top: none; padding-top: 0; }
+
+/* chuva chegando */
+.cartao-chegando { background: #E3EEFB; border: 1.5px solid #3B7DD855; }
+.horas-chuva { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.hora-chuva { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 2px; border-radius: 12px; background: #F3EFE9; font-size: 13px; }
+.hora-chuva.chuvosa { background: #3B7DD8; color: #fff; }
+.hora-chuva.chuvosa .mini { color: #E3EEFB; }

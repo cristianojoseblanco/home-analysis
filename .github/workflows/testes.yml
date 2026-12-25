@@ -28,7 +28,7 @@ jobs:
       - name: Firmware compila no MicroPython
         run: |
           pip install --quiet mpy-cross
-          for f in firmware/comum/*.py firmware/plantas/*.py; do
+          for f in firmware/comum/*.py firmware/plantas/*.py firmware/ar/*.py; do
             python3 -m mpy_cross -o /tmp/teste.mpy "$f"
           done
       - uses: denoland/setup-deno@v2

@@ -273,6 +273,8 @@ declare
   r jsonb;
   n public.notificacoes;
 begin
+  -- a simulada em dia (o teste não depende de quando o simulador rodou pela última vez)
+  update public.dispositivos set ultimo_contato_em = now() where origem = 'simulado';
   -- placa real calada há 2 h (limite automático: 30 min); só o dono vê o Vigia (em breve)
   update public.dispositivos set ultimo_contato_em = t0 where id = real_id;
   r := privado.vigiar();

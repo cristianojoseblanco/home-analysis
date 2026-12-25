@@ -1,7 +1,9 @@
 // Home Analysis — app (PWA)
 // Telas: login, primeira casa, Início, Fora de casa, Quarto, Encomendas, Banho,
 // Plantas e Placas (plantas.js), Estação do tempo e Guarda-chuva (estacao.js),
-// Vigia e Internet (vigia.js) e Perfil (com os avisos, avisos.js).
+// Vigia e Internet (vigia.js), modo ao vivo das placas (aovivo.js), Mapa do
+// Wi-Fi (wifi.js), Ar do quarto (ar.js), Relatório do mês (relatorio.js) e
+// Perfil (com os avisos, avisos.js, e o uso do plano, plano.js).
 // Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -11,6 +13,11 @@ import { chipOrigem, fmt } from './graficos.js';
 import { telaEstacao, telaGuardaChuva } from './estacao.js';
 import { telaVigia, telaInternet } from './vigia.js';
 import { cartaoAvisos, renovarInscricao } from './avisos.js';
+import { telaAoVivo } from './aovivo.js';
+import { telaWifi } from './wifi.js';
+import { telaAr } from './ar.js';
+import { telaRelatorio } from './relatorio.js';
+import { cartaoPlano } from './plano.js';
 
 // ---------------------------------------------------------------------
 // Utilitários de interface
@@ -121,7 +128,7 @@ const CATALOGO = [
   { chave: 'guarda_chuva', nome: 'Lembrete de guarda-chuva', tipo: 'Casa', img: 'guarda_chuva', rota: '#/guarda-chuva', status: 'Em breve', automacao: true },
   { chave: 'vigia', nome: 'Vigia dos dispositivos', tipo: 'Casa', img: 'vigia', rota: '#/vigia', status: 'Em breve · ESP32', automacao: true },
   { chave: 'servidor', nome: 'Servidor central', tipo: 'Casa', img: 'servidor', status: 'Em breve · mini PC', automacao: true },
-  { chave: 'wifi', nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'wifi', nome: 'Wi-Fi e rádio', tipo: 'Ciência', img: 'wifi', rota: '#/wifi', status: 'Em breve · ESP32', automacao: true },
   { chave: 'estroboscopio', nome: 'Estroboscópio', tipo: 'Ciência', img: 'estroboscopio', status: 'Em breve · ESP32', automacao: true },
   { chave: 'aliasing', nome: 'Aliasing no ADC', tipo: 'Ciência', img: 'aliasing', status: 'Em breve · ESP32', automacao: true },
   { chave: 'meteor', nome: 'Satélites do tempo (Meteor-M)', tipo: 'Ciência', img: 'meteor', status: 'Em breve · SDR', automacao: true },
@@ -148,7 +155,7 @@ const CATALOGO = [
   { chave: 'corredor', nome: 'Luz do corredor', tipo: 'Casa', img: 'corredor', status: 'Em breve · ESP32', automacao: true },
   { chave: 'despertador_sol', nome: 'Despertador nascer do sol', tipo: 'Bem-estar', img: 'despertador_sol', status: 'Em breve · ESP32', automacao: true },
   { chave: 'acustico', nome: 'Isolamento acústico do quarto', tipo: 'Bem-estar', img: 'acustico', status: 'Em breve · ESP32', automacao: true },
-  { chave: 'co2', nome: 'CO₂ e qualidade do ar', tipo: 'Bem-estar', img: 'co2', status: 'Em breve · ESP32', automacao: true },
+  { chave: 'co2', nome: 'CO₂ e qualidade do ar', tipo: 'Bem-estar', img: 'co2', rota: '#/ar', status: 'Em breve · ESP32', automacao: true },
   { chave: 'sono', nome: 'Painel do sono', tipo: 'Bem-estar', img: 'sono', status: 'Em breve · ESP32', automacao: true },
   { chave: 'mofo', nome: 'Mofo e umidade', tipo: 'Casa', img: 'mofo', status: 'Em breve · ESP32', automacao: true },
   { chave: 'sdr', nome: 'Rádio: aviões e satélites', tipo: 'Ciência', img: 'sdr', status: 'Em breve · SDR', automacao: true },
@@ -347,9 +354,14 @@ async function render() {
         '#/perfil': telaPerfil, '#/placas': () => telaPlacas(ctx),
         '#/estacao': () => telaEstacao(ctx), '#/guarda-chuva': () => telaGuardaChuva(ctx),
         '#/vigia': () => telaVigia(ctx), '#/internet': () => telaInternet(ctx),
+        '#/wifi': () => telaWifi(ctx), '#/ar': () => telaAr(ctx), '#/relatorio': () => telaRelatorio(ctx, null),
       };
       const planta = rota.match(/^#\/planta\/([a-z0-9_]+)$/);
       if (planta) telas[rota] = () => telaPlanta(ctx, planta[1]);
+      const placa = rota.match(/^#\/placa\/([0-9a-f-]{36})$/);
+      if (placa) telas[rota] = () => telaAoVivo(ctx, placa[1]);
+      const relatorio = rota.match(/^#\/relatorio\/(\d{4}-\d{2})$/);
+      if (relatorio) telas[rota] = () => telaRelatorio(ctx, relatorio[1]);
       tela = await (vePagina(rota) && telas[rota] || telaInicio)();
     }
   } catch (e) {
@@ -1327,10 +1339,17 @@ async function telaPerfil() {
 
       admin && S.projetos ? secaoAcesso() : null,
 
+      el('section', { class: 'card' },
+        el('h2', { style: 'font-size:17px' }, 'Relatório do mês'),
+        el('span', { class: 'mini' }, 'O resumo de cada mês da casa: regas, internet, energia, banhos, encomendas e o que mais você vê. No dia 1 chega um aviso.'),
+        el('button', { type: 'button', class: 'botao contorno', onclick: () => ir('#/relatorio') }, 'Abrir o relatório')),
+
       ehDono() ? el('section', { class: 'card' },
         el('h2', { style: 'font-size:17px' }, 'Placas e sensores'),
-        el('span', { class: 'mini' }, 'Cadastre placas ESP32 reais ou simuladas (dados fictícios), gere tokens e calibre sensores. Só você vê.'),
+        el('span', { class: 'mini' }, 'Cadastre placas ESP32 reais ou simuladas (dados fictícios), gere tokens, monte e calibre sensores ao vivo. Só você vê.'),
         el('button', { type: 'button', class: 'botao contorno', onclick: () => ir('#/placas') }, 'Abrir placas')) : null,
+
+      ehDono() ? await cartaoPlano(ctx) : null,
 
       admin ? cartaoLocalCasa() : null,
 

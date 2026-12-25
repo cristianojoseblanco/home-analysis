@@ -10,7 +10,8 @@ import { LUX_POR_WM2 } from './ciencia.js';
 import {
   pontoDeOrvalho, nivelDoMar, tendencia3h, zambretti, detectarFrentes, perfilMare, compararSeries, solPorHora, METROS_POR_HPA,
 } from './atmosfera.js';
-import { decidirGuardaChuva, diaLocal, horaLocal, REGRA } from './guarda_chuva.js';
+import { decidirGuardaChuva, decidirChuvaChegando, diaLocal, horaLocal, REGRA, REGRA_CHUVA } from './guarda_chuva.js';
+import { cartaoOficiais } from './oficiais.js';
 
 const HORA = 3600000;
 const DIA = 24 * HORA;
@@ -252,7 +253,10 @@ export async function telaEstacao(ctx) {
           : 'Quando a localização da casa for definida, aparece aqui a comparação com a previsão.'))));
   }
 
-  // 6. Zambretti (curiosidade) --------------------------------------------------
+  // 6. Placa × fontes oficiais (ERA5 e INMET) -----------------------------------
+  blocos.push(await cartaoOficiais(ctx, { esc, temp, press, casa, altitude }));
+
+  // 7. Zambretti (curiosidade) --------------------------------------------------
   const tend = press.length > 24 ? tendencia3h(press) : null;
   if (tend && Number.isFinite(pMar)) {
     const z = zambretti(pMar, tend.sentido, Number(new Intl.DateTimeFormat('en', { timeZone: 'America/Sao_Paulo', month: 'numeric' }).format(agora)));
@@ -279,13 +283,15 @@ export async function telaGuardaChuva(ctx) {
   const { el, sb, ok } = ctx;
   const casa = ctx.casa() || {};
   const comLocal = ctx.S.vinculos.filter((v) => v.casas && v.casas.latitude !== null && v.casas.latitude !== undefined);
-  const [pref, historico, aparelhos] = await Promise.all([
+  const [pref, historico, aparelhos, colunaChuva] = await Promise.all([
     sb.from('preferencias_aviso').select('*').maybeSingle(),
     sb.from('guarda_chuva_avisos').select('dia, nivel, titulo, corpo, avisado, feito_em').order('dia', { ascending: false }).limit(10),
     sb.from('inscricoes_push').select('id').limit(1),
+    sb.from('preferencias_aviso').select('chuva').limit(1),
   ]);
+  const tem014 = !colunaChuva.error;
   const semBanco = pref.error && /preferencias_aviso|relation|schema cache/i.test(pref.error.message || '');
-  const p = { guarda_chuva: false, guarda_chuva_sempre: false, hora_guarda_chuva: '06:30:00', casa_guarda_chuva: null, ...(pref.data || {}) };
+  const p = { guarda_chuva: false, guarda_chuva_sempre: false, hora_guarda_chuva: '06:30:00', casa_guarda_chuva: null, ...(tem014 ? { chuva: false } : {}), ...(pref.data || {}) };
   const casaPrev = comLocal.find((v) => v.casa_id === p.casa_guarda_chuva)?.casas || (casa.latitude !== null && casa.latitude !== undefined ? casa : comLocal[0]?.casas);
 
   const blocos = [];
@@ -309,6 +315,20 @@ export async function telaGuardaChuva(ctx) {
       el('strong', { class: 'sora', style: `font-size:22px;color:${n.cor}` }, hoje.titulo),
       el('span', {}, hoje.corpo),
       el('span', { class: 'mini' }, `Previsão real do Open-Meteo para ${casaPrev.nome || 'a casa'}${prev.velha ? ' (guardada de algumas horas atrás, sem internet agora)' : ''}.`)));
+
+    // próximas horas: a mesma regra do aviso "chuva chegando"
+    const chegando = decidirChuvaChegando(prev.t.map((t, i) => ({ t, prob: prev.prob[i], mm: prev.mm[i], codigo: prev.codigo[i] })), { agora });
+    const proximas = chegando.proximas.slice(0, 6);
+    if (proximas.length) {
+      blocos.push(el('section', { class: `card${chegando.vai ? ' cartao-chegando' : ''}` },
+        el('h2', { style: 'font-size:17px' }, chegando.vai ? chegando.titulo : 'Próximas horas'),
+        el('span', {}, chegando.vai ? chegando.corpo.replace(' Previsão de modelo, hora a hora.', '')
+          : chegando.motivo === 'noite' ? 'Tem chuva prevista para a madrugada; o aviso de chuva chegando só sai das 6h às 23h.'
+            : 'Sem chuva prevista para a próxima hora.'),
+        el('div', { class: 'horas-chuva' }, proximas.map((h) => el('span', { class: `hora-chuva${h.chuvosa ? ' chuvosa' : ''}` },
+          el('strong', {}, `${h.hora}h`), `${fmt(h.prob ?? 0, 0)}%`, h.mm >= 0.1 ? el('span', { class: 'mini' }, `${fmt(h.mm, 1)} mm`) : null))),
+        el('span', { class: 'mini' }, `Previsão de modelo do tempo, de hora em hora (não é radar): o aviso diz a hora, não o minuto. Hora chuvosa: chance de ${REGRA_CHUVA.probMin}% ou mais com pelo menos ${fmt(REGRA_CHUVA.mmMin, 1)} mm, ou ${fmt(REGRA_CHUVA.mmForte, 0)} mm ou mais.`)));
+    }
     const horas = prev.t.map((t, i) => ({ t, prob: prev.prob[i], mm: prev.mm[i] }))
       .filter((x) => diaLocal(x.t) === diaLocal(agora) && horaLocal(x.t) >= 6 && horaLocal(x.t) <= 23 && Number.isFinite(x.prob));
     if (horas.length) {
@@ -340,7 +360,7 @@ export async function telaGuardaChuva(ctx) {
     const salvar = async (mudanca) => {
       const novo = { ...p, ...mudanca, user_id: ctx.S.sessao.user.id, atualizado_em: new Date().toISOString() };
       ok(await sb.from('preferencias_aviso').upsert(novo));
-      ctx.toast(mudanca.guarda_chuva === false ? 'Lembrete desligado.' : 'Lembrete salvo.');
+      ctx.toast(mudanca.guarda_chuva === false ? 'Lembrete desligado.' : mudanca.chuva === true ? 'Aviso de chuva chegando ligado.' : 'Lembrete salvo.');
       ctx.render();
     };
     const horarios = [];
@@ -356,6 +376,11 @@ export async function telaGuardaChuva(ctx) {
       el('label', { class: 'campo' }, el('span', {}, 'Horário'),
         el('select', { class: 'input', onchange: (e) => salvar({ hora_guarda_chuva: e.target.value }) },
           horarios.sort().map((h) => el('option', { value: h, selected: h === atual }, h.replace(':', 'h'))))),
+      tem014 ? el('div', { class: 'linha-toggle' },
+        el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
+          el('span', { style: 'font-weight:600' }, 'Avisar quando a chuva estiver chegando'),
+          el('span', { class: 'mini' }, 'Até 1 hora antes, das 6h às 23h. Um aviso por chuva.')),
+        el('button', { type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(Boolean(p.chuva)), 'aria-label': 'Avisar quando a chuva estiver chegando', onclick: () => salvar({ chuva: !p.chuva }) })) : null,
       el('div', { class: 'linha-toggle' },
         el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
           el('span', { style: 'font-weight:600' }, 'Avisar também sem chuva'),

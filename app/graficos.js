@@ -78,6 +78,11 @@ function marcasX(xmin, xmax, modo) {
     for (let h = 0; h <= 24; h += 3) if (h * HORA >= xmin && h * HORA <= xmax) lista.push({ t: h * HORA, rotulo: `${h}h` });
     return lista;
   }
+  if (modo === 'numero') {                      // eixo de números (gráfico de dispersão)
+    const mk = marcas(xmin, xmax, 5);
+    for (const v of mk.lista) if (v >= xmin - 1e-9 && v <= xmax + 1e-9) lista.push({ t: v, rotulo: fmt(v, Number.isInteger(mk.passo) ? 0 : 1) });
+    return lista;
+  }
   if (modo === 'horas') {                       // eixo relativo (horas desde um início)
     const passoH = span / HORA <= 72 ? 12 : span / HORA <= 240 ? 24 : 48;
     for (let h = Math.ceil(xmin / HORA / passoH) * passoH; h * HORA <= xmax; h += passoH) {
@@ -213,7 +218,7 @@ export function grafico(opcoes) {
   for (const v of mk.lista) {
     if (v < ymin - 1e-9 || v > ymax + 1e-9) continue;
     grade.append(svg('line', { x1: m.e, x2: W - m.d, y1: Y(v), y2: Y(v), stroke: CORES.grade, 'stroke-width': 1 }));
-    grade.append(svg('text', { x: m.e - 6, y: Y(v), 'text-anchor': 'end', 'dominant-baseline': 'middle', 'font-size': 10, fill: CORES.texto }, fmt(v, mk.passo < 1 ? 1 : 0)));
+    grade.append(svg('text', { x: m.e - 6, y: Y(v), 'text-anchor': 'end', 'dominant-baseline': 'middle', 'font-size': 10, fill: CORES.texto }, fmt(v, Number.isInteger(mk.passo) ? 0 : 1)));
   }
   for (const xm of marcasX(x0, x1, eixoX)) {
     grade.append(svg('line', { x1: X(xm.t), x2: X(xm.t), y1: m.c, y2: H - m.b, stroke: CORES.grade, 'stroke-width': 1 }));
@@ -291,11 +296,13 @@ export function grafico(opcoes) {
       const tx = X(p0[0]);
       linha.setAttribute('x1', tx); linha.setAttribute('x2', tx);
       bolinhas.replaceChildren();
-      const linhas = [eixoX === 'horas' ? `${fmt(p0[0] / HORA, 0)} h depois` : eixoX === 'hora_do_dia' ? `${fmt(p0[0] / HORA, 0)}h` : fmtDataHora.format(p0[0])];
+      const linhas = [eixoX === 'numero' ? comUnidade(fmt(p0[0], opcoes.decimaisX ?? 1), opcoes.unidadeX || '')
+        : eixoX === 'horas' ? `${fmt(p0[0] / HORA, 0)} h depois` : eixoX === 'hora_do_dia' ? `${fmt(p0[0] / HORA, 0)}h` : fmtDataHora.format(p0[0])];
       for (const s of series) {
         if (!s.pontos.length || s.semDica) continue;
         const p = perto(s.pontos, p0[0]);
-        if (Math.abs(p[0] - p0[0]) > 3 * HORA) continue;
+        if (eixoX !== 'numero' && Math.abs(p[0] - p0[0]) > 3 * HORA) continue;
+        if (eixoX === 'numero' && Math.abs(p[0] - p0[0]) > (x1 - x0) / 20) continue;
         bolinhas.append(svg('circle', { cx: X(p[0]), cy: Y(p[1]), r: 3.5, fill: s.cor || CORES.solo, stroke: '#fff', 'stroke-width': 1.5 }));
         linhas.push(`${s.nome}: ${comUnidade(fmt(p[1], s.decimais ?? decimais), s.unidade ?? unidade)}${s.origem === 'simulado' ? ' (fictício)' : ''}`);
       }

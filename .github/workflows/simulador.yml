@@ -6,6 +6,8 @@
 # Precisa do segredo SIMULADOR_TOKEN (Settings → Secrets and variables →
 # Actions), com o token de uma placa cadastrada no app como SIMULADA. Sem o
 # segredo, termina sem fazer nada. Com token de placa real, recusa.
+# A placa do ar do quarto (CO₂) é opcional: segredo SIMULADOR_TOKEN_AR, com o
+# token de uma placa do ar SIMULADA.
 name: Simulador (dados fictícios)
 
 on:
@@ -36,6 +38,21 @@ jobs:
           SIMULADOR_TOKEN: ${{ secrets.SIMULADOR_TOKEN }}
           DIAS: ${{ github.event.inputs.dias || '0' }}
         run: |
+          if [ "$DIAS" != "0" ]; then
+            python3 simulador/simulador.py --enviar --dias "$DIAS"
+          else
+            python3 simulador/simulador.py --enviar --horas 6
+          fi
+      - name: Enviar leituras fictícias do ar do quarto (se houver a placa)
+        if: always()
+        env:
+          SIMULADOR_TOKEN: ${{ secrets.SIMULADOR_TOKEN_AR }}
+          DIAS: ${{ github.event.inputs.dias || '0' }}
+        run: |
+          if [ -z "$SIMULADOR_TOKEN" ]; then
+            echo "Sem SIMULADOR_TOKEN_AR: a placa do ar simulada ainda não foi criada. Nada a fazer."
+            exit 0
+          fi
           if [ "$DIAS" != "0" ]; then
             python3 simulador/simulador.py --enviar --dias "$DIAS"
           else

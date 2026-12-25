@@ -100,7 +100,7 @@ function faixaHoras(ctx, p, desde, agora) {
       [['cheia', 'chegou tudo'], ['parte', 'parte'], ['vazia', 'nada']].map(([c, r]) => el('span', {}, el('span', { class: `celula ${c}` }), r))));
 }
 
-function cartaoPlaca(ctx, p, painel, agora) {
+function cartaoPlaca(ctx, p, painel, agora, sessoes = []) {
   const { el } = ctx;
   const est = estadoPlaca(p, agora);
   const desde = new Date(painel.desde).getTime();
@@ -124,7 +124,11 @@ function cartaoPlaca(ctx, p, painel, agora) {
       atraso && atraso.n && p.origem === 'real' ? linha(ctx, 'Tempo até chegar', `típico ${duracaoTexto(atraso.p50)} · 95% em até ${duracaoTexto(atraso.p95)}`) : null),
     p.buracos.length
       ? el('div', { class: 'lista' }, el('span', { class: 'mini', style: 'font-weight:600' }, 'Buracos (horas sem medir)'),
-        p.buracos.slice(0, 5).map((b) => linha(ctx, `${fmtDiaHora.format(new Date(b.de))} → ${fmtHora.format(new Date(b.ate))}`, duracaoTexto(b.min * 60))))
+        p.buracos.slice(0, 5).map((b) => {
+          const vivo = sessoes.find((x) => x.dispositivo_id === p.id && new Date(x.inicio).getTime() < new Date(b.ate).getTime() && new Date(x.fim).getTime() > new Date(b.de).getTime());
+          return linha(ctx, `${fmtDiaHora.format(new Date(b.de))} → ${fmtHora.format(new Date(b.ate))}`,
+            vivo ? `${duracaoTexto(b.min * 60)} · modo ao vivo (${vivo.motivo === 'wifi' ? 'mapa do Wi-Fi' : 'montagem'})` : duracaoTexto(b.min * 60));
+        }))
       : el('span', { class: 'mini' }, 'Nenhum buraco: a placa mediu o tempo todo.'),
     p.origem === 'simulado' ? explicacao(ctx, 'Placa simulada: o simulador roda pelo GitHub a cada ~30 minutos e às vezes atrasa, então as leituras chegam em lotes. Por isso o aviso de placa parada só sai depois de 3 horas sem dados.') : null,
     painel.pode_editar ? el('label', { class: 'campo' },
@@ -149,6 +153,8 @@ export async function telaVigia(ctx) {
   }
   const agora = Date.now();
   const placas = painel.placas || [];
+  // sessões do modo ao vivo (SQL 014): as leituras delas ficam fora do histórico
+  const sessoes = await ctx.sb.rpc('sessoes_ao_vivo_casa', { p_casa: ctx.S.casaId, p_desde: painel.desde }).then((r) => (r.error ? [] : r.data || []));
   if (!placas.length) {
     return tela(ctx, 'vigia', 'Vigia dos dispositivos', 'Placas, energia e avisos',
       cartao(ctx, 'Nenhuma placa ainda', explicacao(ctx, 'Quando houver placas cadastradas (reais ou simuladas), aqui aparece se cada uma está mandando dados.'),
@@ -156,7 +162,7 @@ export async function telaVigia(ctx) {
   }
   return tela(ctx, 'vigia', 'Vigia dos dispositivos', 'Placas, energia e avisos',
     faixaPlacas(ctx, placas),
-    ...placas.map((p) => cartaoPlaca(ctx, p, painel, agora)),
+    ...placas.map((p) => cartaoPlaca(ctx, p, painel, agora, sessoes)),
     cartao(ctx, 'Como o vigia sabe o que aconteceu',
       explicacao(ctx, 'Sem internet, a placa continua medindo e guarda as leituras (até 7 dias); quando a conexão volta, manda tudo com a hora certa de cada medida. Então: buraco nas medidas = a placa ficou sem energia ou travou. Medidas completas que chegaram atrasadas = faltou internet. Quando uma placa para, sai um aviso; quando ela volta, outro, dizendo qual dos dois foi.'),
       ctx.S.projetos?.internet ? el('button', { type: 'button', class: 'link', style: 'align-self:flex-start', onclick: () => ctx.ir('#/internet') }, 'Ver o Monitor da internet') : null));

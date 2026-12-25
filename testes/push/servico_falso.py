@@ -1,4 +1,4 @@
-"""Serviço de push FALSO (e um Open-Meteo falso), para testar a função de
+"""Serviço de push FALSO (e um Open-Meteo e um INMET falsos), para testar a função de
 avisos sem celular. Faz o papel do servidor da Apple/Google/Mozilla:
 
   • confere a assinatura VAPID (o JWT ES256 do cabeçalho Authorization);
@@ -134,6 +134,8 @@ class ServicoFalso:
         self.recebidos: list = []
         self.previsao = previsao
         self.pedidos_previsao: list = []
+        self.inmet: list = []              # linhas que o "INMET" devolve
+        self.pedidos_inmet: list = []
         self._pasta = tempfile.TemporaryDirectory()
         servico = self
 
@@ -146,6 +148,16 @@ class ServicoFalso:
                     servico.pedidos_previsao.append(self.path)
                     corpo = json.dumps(servico.previsao).encode()
                     self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(corpo)))
+                    self.end_headers()
+                    self.wfile.write(corpo)
+                    return
+                if self.path.startswith('/inmet/'):
+                    servico.pedidos_inmet.append(self.path)
+                    recusa = 'recusar' in self.path
+                    corpo = json.dumps({'message': 'Token inválido'} if recusa else servico.inmet).encode()
+                    self.send_response(403 if recusa else 200)
                     self.send_header('Content-Type', 'application/json')
                     self.send_header('Content-Length', str(len(corpo)))
                     self.end_headers()

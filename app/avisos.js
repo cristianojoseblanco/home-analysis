@@ -106,7 +106,11 @@ export async function renovarInscricao(ctx) {
 // ---------------------------------------------------------------------------
 // Cartão do Perfil
 // ---------------------------------------------------------------------------
-const PADRAO = { rega: true, placa: true, internet: false, banho: true, guarda_chuva: false, ficticios: true, silencio_inicio: null, silencio_fim: null, hora_guarda_chuva: '06:30:00' };
+const PADRAO = {
+  rega: true, placa: true, internet: false, banho: true, guarda_chuva: false, ficticios: true, silencio_inicio: null, silencio_fim: null, hora_guarda_chuva: '06:30:00',
+  encomendas: true, chegadas: true, chuva: false, relatorio: true, ar: false,
+};
+const NOVOS_014 = ['encomendas', 'chegadas', 'chuva', 'relatorio', 'ar'];
 const SILENCIOS = [['', 'Desligado'], ['22:00-07:00', 'Das 22h às 7h'], ['23:00-07:00', 'Das 23h às 7h'], ['23:00-08:00', 'Das 23h às 8h'], ['00:00-07:00', 'Da meia-noite às 7h']];
 
 function estadoDoAviso(n) {
@@ -124,12 +128,14 @@ export async function cartaoAvisos(ctx) {
   const caixa = el('section', { class: 'card', id: 'cartao-avisos' });
   const redesenhar = async () => caixa.replaceWith(await cartaoAvisos(ctx));
 
-  const [pref, aparelhos, ultimos, chave] = await Promise.all([
+  const [pref, aparelhos, ultimos, chave, colunas014] = await Promise.all([
     sb.from('preferencias_aviso').select('*').maybeSingle(),
     sb.from('inscricoes_push').select('id, endpoint, aparelho, criada_em, ultimo_envio_em, falhas').order('criada_em'),
     sb.from('notificacoes').select('id, tipo, titulo, criada_em, enviar_apos, enviada_em, aparelhos, tentativas, erro, ficticio').order('criada_em', { ascending: false }).limit(8),
     sb.rpc('chave_push'),
+    sb.from('preferencias_aviso').select('encomendas').limit(1),
   ]);
+  const tem014 = !colunas014.error;
   if (pref.error && /preferencias_aviso|relation|schema cache/i.test(pref.error.message || '')) {
     caixa.append(el('h2', { style: 'font-size:17px' }, 'Avisos no celular'),
       el('span', { class: 'mini' }, ctx.ehDono() ? 'Falta rodar o SQL 013 no Supabase.' : 'Ainda não disponível.'));
@@ -145,6 +151,7 @@ export async function cartaoAvisos(ctx) {
   const salvar = async (mudanca) => {
     const novo = { ...p, ...mudanca, user_id: ctx.S.sessao.user.id, atualizado_em: new Date().toISOString() };
     delete novo.criado_em;
+    if (!tem014) for (const k of NOVOS_014) delete novo[k];   // banco sem o SQL 014
     ok(await sb.from('preferencias_aviso').upsert(novo));
     await redesenhar();
   };
@@ -195,11 +202,21 @@ export async function cartaoAvisos(ctx) {
         el('span', { style: 'font-weight:600' }, 'SOS'),
         el('span', { class: 'mini' }, 'Sempre ligado, inclusive no “não incomodar”. O aviso não leva a localização: ela fica só no app.')),
       el('span', { class: 'mini', style: 'font-weight:600' }, 'Sempre')) : null,
+    ve('quarto') && tem014 ? el('div', { class: 'linha-toggle' },
+      el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
+        el('span', { style: 'font-weight:600' }, 'Chamada de ajuda do quarto'),
+        el('span', { class: 'mini' }, 'Na hora, como o SOS, inclusive no “não incomodar”. E quem chamou fica sabendo quem está indo.')),
+      el('span', { class: 'mini', style: 'font-weight:600' }, 'Sempre')) : null,
     plantas ? chaveLiga('rega', 'Hora de regar', 'Quando o solo de uma planta passa do ponto de rega.') : null,
-    ve('banho') ? chaveLiga('banho', 'Sua vez no banho', 'Quando a fila passa a vez para você.') : null,
+    ve('banho') ? chaveLiga('banho', 'Banho', tem014 ? 'Quando a fila passa a vez para você e 5 minutos antes do seu tempo acabar.' : 'Quando a fila passa a vez para você.') : null,
+    ve('encomendas') && tem014 ? chaveLiga('encomendas', 'Encomendas', 'Quando outra pessoa recebe a sua, quando chega uma fora da lista e, às 8h, as previstas para o dia. O código de rastreio nunca vai no aviso.') : null,
+    ve('fora') && tem014 ? chaveLiga('chegadas', 'Chegou bem', 'Quando alguém que compartilha os deslocamentos avisa que chegou ou que está a caminho.') : null,
     ve('vigia') ? chaveLiga('placa', 'Placa parou ou voltou', 'E, quando volta, se foi a internet ou a energia.') : null,
     ve('internet') ? chaveLiga('internet', 'Internet caiu', 'Quedas de 15 minutos ou mais, contadas pela placa.') : null,
     ve('guarda_chuva') ? chaveLiga('guarda_chuva', 'Guarda-chuva de manhã', `Às ${p.hora_guarda_chuva.slice(0, 5)} (o horário muda na página do guarda-chuva).`) : null,
+    ve('guarda_chuva') && tem014 ? chaveLiga('chuva', 'Chuva chegando', 'Até 1 hora antes, pela previsão de hora em hora (das 6h às 23h). Bom para a roupa no varal.') : null,
+    ve('co2') && tem014 ? chaveLiga('ar', 'CO₂ alto', 'Quando o ar do quarto passa de 1.400 ppm por 15 minutos.') : null,
+    tem014 ? chaveLiga('relatorio', 'Relatório do mês', 'No dia 1, o resumo do mês da casa.') : null,
     ctx.ehDono() ? chaveLiga('ficticios', 'Avisos dos dados fictícios', 'Do simulador, só para você, com “Fictício ·” no começo do título.') : null,
   ];
   const silencioAtual = p.silencio_inicio ? `${p.silencio_inicio.slice(0, 5)}-${p.silencio_fim.slice(0, 5)}` : '';
@@ -212,7 +229,9 @@ export async function cartaoAvisos(ctx) {
       },
     }, [...SILENCIOS, ...(silencioAtual && !SILENCIOS.some(([v]) => v === silencioAtual) ? [[silencioAtual, silencioAtual.replace('-', ' às ')]] : [])]
       .map(([v, r]) => el('option', { value: v, selected: v === silencioAtual }, r))),
-    el('span', { class: 'mini' }, 'Nesse horário os avisos esperam e saem no fim. SOS passa sempre.'));
+    el('span', { class: 'mini' }, tem014
+      ? 'Nesse horário os avisos esperam e saem no fim. SOS, chamada do quarto e banho passam sempre; chuva chegando e CO₂ alto não saem (depois não servem mais).'
+      : 'Nesse horário os avisos esperam e saem no fim. SOS passa sempre.'));
 
   // 3. aparelhos e últimos avisos
   const listaAparelhos = meus.length ? el('div', { class: 'lista' }, meus.map((a) => el('div', { class: 'linha-lista' },

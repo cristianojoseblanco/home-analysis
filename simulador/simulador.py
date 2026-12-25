@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Simulador de dados FICTÍCIOS: finge ser a placa ESP32 das plantas.
+"""Simulador de dados FICTÍCIOS: finge ser a placa ESP32 das plantas ou a do ar do quarto.
 
-Manda leituras inventadas (mas fisicamente coerentes, ver modelo.py) pela mesma
+Manda leituras inventadas (mas fisicamente coerentes, ver modelo.py e
+quarto.py) pela mesma
 porta que o ESP32 de verdade vai usar: as funções config_dispositivo e
 registrar_leituras do Supabase, com o token de uma placa cadastrada no app
 como "simulada". Tudo o que ele grava fica marcado como origem "simulado".
@@ -17,6 +18,9 @@ Uso:
   SIMULADOR_TOKEN=ha_... python3 simulador/simulador.py --enviar --dias 30  # preenche 30 dias
   python3 simulador/simulador.py --csv saida.csv --dias 7                   # só gera, sem enviar
   python3 simulador/simulador.py --resumo --dias 30                         # números do período
+  python3 simulador/simulador.py --resumo --dias 14 --placa ar              # a placa do ar do quarto
+
+O tipo da placa vem do app: se ela tem o sensor "co2", é a placa do ar.
 
 Só usa a biblioteca padrão do Python (3.9+).
 """
@@ -38,8 +42,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import modelo  # noqa: E402
+import quarto  # noqa: E402
 
-VERSAO = 'simulador-1.0'
+VERSAO = 'simulador-1.1'
+CHAVES_AR = {'co2', 'temp', 'umid', 'sinal_wifi', 'latencia', 'sem_rede'}
 QUADROS_POR_ENVIO = 250
 RAIZ = Path(__file__).resolve().parent.parent
 NO_GITHUB = os.environ.get('GITHUB_ACTIONS') == 'true'
@@ -109,6 +115,28 @@ def plantas_e_chaves(config: dict) -> tuple:
     return plantas, set(chaves) & conhecidas, desconhecidas
 
 
+def tipo_da_placa(config: dict) -> str:
+    """'ar' se a placa tem o sensor de CO₂; senão, a das plantas."""
+    return 'ar' if any(s.get('chave') == 'co2' for s in config.get('sensores', [])) else 'plantas'
+
+
+def chaves_do_ar(config: dict) -> tuple:
+    chaves = [s['chave'] for s in config.get('sensores', [])]
+    return set(chaves) & CHAVES_AR, [c for c in chaves if c not in CHAVES_AR]
+
+
+def gerar_ar(chaves: set | None, desde: float, ate: float) -> list:
+    quadros = quarto.quadros_entre(desde, ate)
+    if chaves is None:
+        return [{'t': q['t'], 'v': q['v']} for q in quadros]
+    saida = []
+    for q in quadros:
+        v = {k: x for k, x in q['v'].items() if k in chaves}
+        if v:
+            saida.append({'t': q['t'], 'v': v})
+    return saida
+
+
 def gerar(plantas: list, chaves: set | None, desde: float, ate: float) -> list:
     quadros = modelo.quadros_entre(plantas, desde, ate)
     if chaves is None:
@@ -139,7 +167,12 @@ def enviar(args) -> int:
     if not config.get('ativo', True):
         aviso(f"A placa \"{config.get('nome')}\" está pausada no app. Nada enviado.")
         return 0
-    plantas, chaves, desconhecidas = plantas_e_chaves(config)
+    tipo = tipo_da_placa(config)
+    if tipo == 'ar':
+        plantas = []
+        chaves, desconhecidas = chaves_do_ar(config)
+    else:
+        plantas, chaves, desconhecidas = plantas_e_chaves(config)
     if desconhecidas:
         aviso(f'Sensores que o simulador não sabe imitar (ficam sem dados): {", ".join(desconhecidas)}')
     if not chaves:
@@ -148,7 +181,10 @@ def enviar(args) -> int:
 
     agora = time.time()
     janela = min(args.dias, 60) * 86400 if args.dias else args.horas * 3600
-    quadros = gerar(plantas, chaves, agora - janela, agora)
+    if tipo == 'ar':
+        quadros = gerar_ar(chaves, agora - janela, agora)
+    else:
+        quadros = gerar(plantas, chaves, agora - janela, agora)
     total = {'aceitas': 0, 'duplicadas': 0, 'rejeitadas': 0}
     erros = []
     for i in range(0, len(quadros), QUADROS_POR_ENVIO):
@@ -159,7 +195,10 @@ def enviar(args) -> int:
             total[k] += int(r.get(k, 0))
         erros.extend(r.get('erros', []))
     leituras = sum(len(q['v']) for q in quadros)
-    print(f"Placa \"{config.get('nome')}\" (simulada) · plantas: {', '.join(plantas) or 'nenhuma'}")
+    if tipo == 'ar':
+        print(f"Placa \"{config.get('nome')}\" (simulada) · ar do quarto: CO₂, temperatura e umidade")
+    else:
+        print(f"Placa \"{config.get('nome')}\" (simulada) · plantas: {', '.join(plantas) or 'nenhuma'}")
     print(f'Período: {datetime.fromtimestamp(agora - janela, modelo.FUSO):%d/%m %H:%M} → '
           f'{datetime.fromtimestamp(agora, modelo.FUSO):%d/%m %H:%M} · {len(quadros)} quadros, {leituras} leituras')
     print(f"Gravadas: {total['aceitas']} · já existiam: {total['duplicadas']} · recusadas: {total['rejeitadas']}")
@@ -177,6 +216,19 @@ def todas_as_chaves() -> tuple:
 
 
 def salvar_csv(args) -> int:
+    if args.placa == 'ar':
+        agora = args.ate or time.time()
+        quadros = gerar_ar(None, agora - (args.dias or 1) * 86400, agora)
+        colunas = ['instante_utc', 'instante_local', 'co2', 'temp', 'umid']
+        with open(args.csv, 'w', newline='', encoding='utf-8') as f:
+            w = csv.writer(f)
+            w.writerow(colunas)
+            for q in quadros:
+                w.writerow([datetime.fromtimestamp(q['t'], timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                            datetime.fromtimestamp(q['t'], modelo.FUSO).strftime('%Y-%m-%d %H:%M:%S')]
+                           + [q['v'].get(c, '') for c in colunas[2:]])
+        print(f'{len(quadros)} quadros FICTÍCIOS da placa do ar salvos em {args.csv}')
+        return 0
     plantas, _ = todas_as_chaves()
     agora = args.ate or time.time()
     quadros = gerar(plantas, None, agora - (args.dias or 1) * 86400, agora)
@@ -192,7 +244,29 @@ def salvar_csv(args) -> int:
     return 0
 
 
+def resumo_ar(args) -> int:
+    agora = args.ate or time.time()
+    desde = agora - (args.dias or 7) * 86400
+    sim = quarto.SimuladorQuarto()
+    passos = [p for p in sim.ate(agora) if p['instante'] >= desde]
+    q = [p for p in passos if p['quadro']]
+    print(f'Dados FICTÍCIOS do ar do quarto · {len(q)} quadros de {len(passos)} (passo de {quarto.PASSO_S // 60} min)')
+    noites = defaultdict(list)
+    for p in q:
+        noites[datetime.fromtimestamp(p['instante'] - 12 * 3600, quarto.modelo.FUSO).date()].append(p)
+    for d in sorted(noites)[1:]:
+        l = noites[d]
+        co2 = [p['quadro']['v']['co2'] for p in l]
+        regimes = [p['extra']['regime'] for p in l if p['extra']['regime'] in ('fechado', 'porta', 'janela')]
+        acima = sum(1 for c in co2 if c > 1000) * quarto.PASSO_S / 3600
+        print(f'  noite de {d:%d/%m}: máx {max(co2)} ppm · acima de 1.000 por {acima:.1f} h'
+              f' · {max(set(regimes), key=regimes.count) if regimes else "-"}')
+    return 0
+
+
 def resumo(args) -> int:
+    if args.placa == 'ar':
+        return resumo_ar(args)
     plantas = list(modelo.PLANTAS)
     agora = args.ate or time.time()
     desde = agora - (args.dias or 7) * 86400
@@ -216,7 +290,7 @@ def resumo(args) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description='Simulador de dados FICTÍCIOS da placa das plantas.')
+    p = argparse.ArgumentParser(description='Simulador de dados FICTÍCIOS das placas (plantas e ar do quarto).')
     modo = p.add_mutually_exclusive_group(required=True)
     modo.add_argument('--enviar', action='store_true', help='envia para o Supabase (precisa de SIMULADOR_TOKEN)')
     modo.add_argument('--csv', metavar='ARQUIVO', help='só gera e salva em CSV')
@@ -225,6 +299,8 @@ def main(argv=None) -> int:
     p.add_argument('--dias', type=float, default=0, help='janela em dias (preencher histórico; máximo 60)')
     p.add_argument('--ate', type=float, default=None, help='fim do período (segundos desde 1970); padrão: agora')
     p.add_argument('--url-rest', default=None, help='URL REST (padrão: a do app/config.js + /rest/v1)')
+    p.add_argument('--placa', choices=('plantas', 'ar'), default='plantas',
+                   help='para --csv e --resumo: qual placa (no --enviar, vem do app)')
     args = p.parse_args(argv)
     try:
         if args.enviar:

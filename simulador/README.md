@@ -44,6 +44,27 @@ rede, como o firmware:
 Assim o app aprende a lidar com dados imperfeitos, e o Vigia e o Monitor da
 internet têm o que mostrar antes da placa de verdade chegar.
 
+## A placa do ar do quarto
+
+Se a placa do app tem o sensor `co2`, o simulador imita a placa do ar
+(`quarto.py`): um quarto de 30 m³ onde duas pessoas dormem, com leitura a cada
+5 minutos. O CO₂ segue o balanço de massa de um cômodo bem misturado,
+
+    dC/dt = G·10⁶/V + λ·(C_fora − C)
+
+com ~13 L/h de CO₂ por pessoa dormindo (19 L/h acordada), ar de fora a
+425 ppm e λ (trocas de ar por hora) sorteado a cada noite: porta e janela
+fechadas (0,35 a 0,7/h, o quarto passa de 2.000 ppm de madrugada), porta
+aberta (1,5 a 2,5/h, perto de 900 ppm) ou janela aberta (3 a 6/h; no verão,
+mais vezes). De dia a porta fica aberta, e metade das manhãs a janela abre
+para arejar. A umidade sobe com a respiração (~40 g/h de vapor por pessoa,
+amortecida pelas paredes) e a temperatura acompanha a de fora devagar. As
+faltas de energia e de internet são as mesmas da placa das plantas (a casa é
+uma só). Os testes conferem que a queda do CO₂ devolve o λ verdadeiro, que é
+o que a página do CO₂ mede.
+
+O token dela fica no segredo `SIMULADOR_TOKEN_AR` (opcional).
+
 ## Determinístico
 
 A mesma semente gera sempre o mesmo valor para o mesmo instante. A simulação

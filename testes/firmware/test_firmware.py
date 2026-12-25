@@ -34,6 +34,22 @@ from fila import Fila
 
 import config as config_plantas
 from sensores import Sensores
+import importlib.util
+import scd4x
+
+
+def _carregar(nome, *partes):
+    """Carrega um arquivo da pasta de outra placa com outro nome (todas têm config.py e sensores.py)."""
+    spec = importlib.util.spec_from_file_location(nome, os.path.join(RAIZ, 'firmware', *partes))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+config_ar = _carregar('config_ar', 'ar', 'config.py')
+sensores_ar = _carregar('sensores_ar', 'ar', 'sensores.py')
+scd4x.dormir_ms = lambda ms: None
+sensores_ar.dormir_ms = lambda ms: None
 
 _sem_espera = types.SimpleNamespace(sleep=lambda s: None)
 import bme280 as _bme280_mod
@@ -127,12 +143,23 @@ class ClienteFalso:
         self.erro_config = None
         self.n_config = 0
         self.n_envios = 0
+        self.com_ao_vivo = False   # o app já tem o SQL 014 (responde 'ao_vivo')
+        self.ao_vivo_ate = None    # sessão ao vivo até (unix), ou None
+        self.relogio = None
+
+    def _vivo(self):
+        if not self.com_ao_vivo:
+            return {}
+        if self.ao_vivo_ate is None:
+            return {'ao_vivo': None}
+        restante = int(self.ao_vivo_ate - self.relogio.unix_real)
+        return {'ao_vivo': {'motivo': 'montagem', 'restante_s': restante, 'intervalo_s': 5} if restante > 0 else None}
 
     def config(self):
         self.n_config += 1
         if self.erro_config:
             raise self.erro_config
-        return json.loads(json.dumps(self.resp_config))
+        return dict(json.loads(json.dumps(self.resp_config)), **self._vivo())
 
     def enviar(self, quadros):
         self.n_envios += 1
@@ -146,8 +173,8 @@ class ClienteFalso:
                 self.vistos.add(q['t'])
                 self.recebidos.append(q)
                 novos += 1
-        return {'aceitas': novos, 'duplicadas': dup, 'rejeitadas': 0, 'erros': [],
-                'intervalo_s': self.resp_config['intervalo_s']}
+        return dict({'aceitas': novos, 'duplicadas': dup, 'rejeitadas': 0, 'erros': [],
+                     'intervalo_s': self.resp_config['intervalo_s']}, **self._vivo())
 
 
 def cfg_teste(**mudar):
@@ -600,6 +627,66 @@ class TestCiclo(unittest.TestCase):
         c._novo_intervalo(5)
         self.assertEqual(c.intervalo, 60)
 
+    # ---- modo ao vivo (montagem, calibração e mapa do Wi-Fi)
+    def ao_vivo(self, r, segundos):
+        self.cliente.relogio = r
+        self.cliente.com_ao_vivo = True
+        self.cliente.ao_vivo_ate = r.unix_real + segundos
+
+    def test_modo_ao_vivo_le_a_cada_5_segundos_e_volta_ao_normal(self):
+        r = RelogioFalso(unix_real=1798000000)
+        self.ao_vivo(r, 30)                       # ligado no app antes de a placa ligar
+        c = self.novo(r)
+        saida = self.rodar(c, 9)
+        ts = [q['t'] for q in self.cliente.recebidos]
+        self.assertEqual([b - a for a, b in zip(ts, ts[1:])][:6], [5] * 6)
+        self.assertEqual(ts[7] % 600, 2, 'de volta às marcas de 10 minutos')
+        self.assertIn('Modo ao vivo (montagem): uma leitura a cada 5 s', saida)
+        self.assertIn('Modo ao vivo encerrado', saida)
+        self.assertEqual(saida.count('Entregue:'), 3, 'no ao vivo não escreve uma linha a cada 5 s')
+        self.assertEqual(self.cliente.n_config, 1, 'fica sabendo pelos próprios envios, sem conferir o app de novo')
+
+    def test_ao_vivo_encerrado_no_app(self):
+        r = RelogioFalso(unix_real=1798000000)
+        self.ao_vivo(r, 1800)
+        c = self.novo(r)
+        self.rodar(c, 3)
+        self.cliente.ao_vivo_ate = None           # o dono tocou em "Encerrar"
+        saida = self.rodar(c, 3)
+        ts = [q['t'] for q in self.cliente.recebidos]
+        self.assertEqual(ts[3] - ts[2], 5, 'o envio em que fica sabendo')
+        self.assertEqual(ts[4] % 600, 2)
+        self.assertIn('Modo ao vivo encerrado (encerrado no app)', saida)
+
+    def test_ao_vivo_sem_internet_sai_e_guarda(self):
+        r = RelogioFalso(unix_real=1798000000)
+        self.ao_vivo(r, 1800)
+        c = self.novo(r)
+        self.rodar(c, 2)
+        self.cliente.erro_envio = ErroEnvio('rede', 'caiu')
+        saida = self.rodar(c, 3)
+        self.assertIn('Modo ao vivo encerrado (sem conexão com o app)', saida)
+        self.assertFalse(c.em_ao_vivo())
+        self.assertEqual(len(self.fila), 3, 'guardou, no ritmo normal')
+
+    def test_ao_vivo_acaba_sozinho_sem_resposta_do_app(self):
+        r = RelogioFalso(unix_real=1798000000)
+        self.ao_vivo(r, 12)
+        c = self.novo(r)
+        self.rodar(c, 1)
+        self.cliente.com_ao_vivo = False          # o app parou de dizer (sem o SQL 014, por exemplo)
+        saida = self.rodar(c, 4)
+        self.assertIn('o tempo da sessão acabou', saida)
+        self.assertEqual(self.cliente.recebidos[-1]['t'] % 600, 2)
+
+    def test_app_sem_o_sql_014_nao_muda_nada(self):
+        r = RelogioFalso(unix_real=1798000000)
+        c = self.novo(r)
+        self.rodar(c, 3)
+        self.assertIsNone(c.vivo_ate)
+        ts = [q['t'] for q in self.cliente.recebidos]
+        self.assertEqual(ts[2] - ts[1], 600)
+
     def test_so_manda_os_sensores_que_o_app_conhece(self):
         r = RelogioFalso()
         self.cliente = ClienteFalso(chaves=('temp', 'solo_cacto', 'solo_erva_baleeira'))
@@ -651,7 +738,122 @@ class TestCiclo(unittest.TestCase):
         self.assertGreater(len(self.fila), 0)
 
 
+class TestSCD4x(unittest.TestCase):
+    def setUp(self):
+        ambiente_padrao()
+        machine.AMBIENTE['tem_co2'] = True
+        self.s = scd4x.SCD4x(machine.I2C(0))
+
+    def test_crc_do_datasheet(self):
+        self.assertEqual(scd4x.crc8(b'\xbe\xef'), 0x92)
+
+    def test_conversoes(self):
+        self.assertEqual(scd4x.para_temperatura(0), -45)
+        self.assertAlmostEqual(scd4x.para_temperatura(65535), 130)
+        self.assertAlmostEqual(scd4x.para_umidade(65535), 100)
+
+    def test_leitura(self):
+        self.s.iniciar()
+        self.assertTrue(self.s.pronto())
+        co2, t, u = self.s.ler()
+        self.assertEqual(co2, 812)
+        self.assertAlmostEqual(t, 24.5, delta=0.01)
+        self.assertAlmostEqual(u, 61.0, delta=0.01)
+
+    def test_comando_com_valor_leva_crc(self):
+        self.s.definir_altitude(760)           # o falso confere o CRC e recusa se estiver errado
+        self.assertEqual(machine.co2_falso().altitude, 760)
+        self.s.definir_offset_temperatura(4.0)
+        self.assertEqual(machine.co2_falso().offset, round(4 * 65535 / 175))
+
+    def test_crc_errado_vira_erro(self):
+        self.s.iniciar()
+        machine.AMBIENTE['co2_estragar_crc'] = True
+        with self.assertRaises(scd4x.ErroCRC):
+            self.s.ler()
+
+    def test_sem_medida_nova(self):
+        machine.AMBIENTE['co2_pronto'] = False
+        self.s.iniciar()
+        self.assertFalse(self.s.pronto())
+
+    def test_nao_aceita_ajuste_medindo(self):
+        self.s.iniciar()
+        with self.assertRaises(OSError):
+            self.s.definir_altitude(760)
+
+    def test_recalibrar(self):
+        self.assertEqual(self.s.recalibrar(420), 420 - 812)
+
+
+class TestPlacaDoAr(unittest.TestCase):
+    def setUp(self):
+        ambiente_padrao()
+        machine.AMBIENTE.update({'tem_co2': True, 'tem_ar': False, 'tem_luz': False})
+        self.pasta = tempfile.mkdtemp()
+        self.fila = Fila(os.path.join(self.pasta, 'fila.jsonl'))
+        ciclo_mod.wifi.conectado = lambda: True
+        ciclo_mod.wifi.conectar = lambda *a, **k: True
+        ciclo_mod.wifi.sinal = lambda: -58
+
+    def cfg(self, **mudar):
+        c = types.SimpleNamespace(**{k: getattr(config_ar, k) for k in dir(config_ar) if k.isupper()})
+        c.WATCHDOG_APOS_MIN = 0
+        c.REINICIAR_A_CADA_H = 0
+        for k, v in mudar.items():
+            setattr(c, k, v)
+        return c
+
+    def test_liga_o_scd41_na_ordem_certa(self):
+        sens, saida = silencioso(sensores_ar.Sensores, self.cfg())
+        self.assertIn('SCD41 encontrado (série 0123456789ab)', saida)
+        cmds = [c for c, _ in machine.co2_falso().escritas]
+        self.assertEqual(cmds[:4], [0x3F86, 0x3682, 0x2427, 0x21B1], 'para, série, altitude e só então mede')
+        self.assertEqual(machine.co2_falso().altitude, 760)
+        self.assertEqual(sens.ler(), {'co2': 812, 'temp': 24.5, 'umid': 61.0})
+
+    def test_zero_logo_depois_de_ligar_nao_vai(self):
+        sens, _ = silencioso(sensores_ar.Sensores, self.cfg())
+        machine.AMBIENTE['co2'] = 0
+        self.assertNotIn('co2', sens.ler())
+
+    def test_sem_scd41_avisa_uma_vez_e_procura_de_novo(self):
+        machine.AMBIENTE['tem_co2'] = False
+        sens, saida = silencioso(sensores_ar.Sensores, self.cfg())
+        self.assertIn('SCD41 não encontrado', saida)
+        v, saida = silencioso(sens.ler)
+        self.assertEqual(v, {})
+        self.assertNotIn('não encontrado', saida, 'avisa uma vez só')
+        machine.AMBIENTE['tem_co2'] = True
+        v, saida = silencioso(sens.ler)
+        self.assertEqual(v['co2'], 812)
+
+    def test_scd41_que_some_no_meio(self):
+        sens, _ = silencioso(sensores_ar.Sensores, self.cfg())
+        machine.AMBIENTE['co2_estragar_crc'] = True
+        v, saida = silencioso(sens.ler)
+        self.assertEqual(v, {})
+        self.assertIn('parou de responder', saida)
+
+    def test_ciclo_da_placa_do_ar(self):
+        r = RelogioFalso(unix_real=1798000000)
+        cliente = ClienteFalso(chaves=('co2', 'temp', 'umid', 'sinal_wifi', 'latencia', 'sem_rede'), intervalo=300)
+        sens, _ = silencioso(sensores_ar.Sensores, self.cfg())
+        c = Ciclo(self.cfg(), SEGREDOS, sens, cliente=cliente, fila=self.fila, dormir=r.andar)
+        silencioso(c.rodar, 3)
+        ts = [q['t'] for q in cliente.recebidos]
+        self.assertEqual(ts[2] - ts[1], 300)
+        self.assertEqual(set(cliente.recebidos[-1]['v']), {'co2', 'temp', 'umid', 'sinal_wifi', 'latencia', 'sem_rede'})
+
+
 class TestConfig(unittest.TestCase):
+    def test_config_da_placa_do_ar(self):
+        c = config_ar
+        self.assertLessEqual(len(c.NOME_FIRMWARE), 40)
+        self.assertEqual((c.URL_SUPABASE, c.CHAVE_PUBLICA), (config_plantas.URL_SUPABASE, config_plantas.CHAVE_PUBLICA))
+        self.assertEqual(c.INTERVALO_PADRAO_S, 300)
+        self.assertEqual((c.PINO_SDA, c.PINO_SCL), (21, 22))
+
     def test_config_da_placa_das_plantas(self):
         c = config_plantas
         self.assertLessEqual(len(c.NOME_FIRMWARE), 40)

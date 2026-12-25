@@ -50,7 +50,7 @@ export const PLANTAS = {
 };
 
 const ROTULO_GRANDEZA = { umidade_solo: 'Solo', temperatura: 'Temperatura', umidade_ar: 'Umidade do ar', pressao: 'Pressão', luz: 'Luz' };
-const DECIMAIS = { umidade_solo: 0, temperatura: 1, umidade_ar: 0, pressao: 1, luz: 0, sinal_wifi: 0, latencia: 0, sem_rede: 0 };
+const DECIMAIS = { umidade_solo: 0, temperatura: 1, umidade_ar: 0, pressao: 1, luz: 0, sinal_wifi: 0, latencia: 0, sem_rede: 0, co2: 0 };
 const fmtDiaHora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtDia = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
 const fmtSemana = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' });
@@ -794,6 +794,7 @@ function cartaoCalibracao(ctx, solo, disp) {
       el('div', { class: 'linha-lista' }, el('span', {}, 'Situação'), el('strong', {}, c.padrao ? 'valores de fábrica' : `calibrado ${haQuanto(c.calibrado_em)}`)),
       el('div', { class: 'linha-lista' }, el('span', {}, 'Última leitura bruta'), el('strong', {}, ult ? `${fmt(ult.bruto, 0)} · ${haQuanto(ult.medido_em)}` : '–'))),
     explicacao(ctx, 'Como calibrar: tire o sensor do vaso, limpe e deixe no ar. Espere a próxima leitura (até 10 minutos) e toque em “Medir seco”. Depois mergulhe a parte lisa num copo d\'água, sem molhar os componentes, espere outra leitura e toque em “Medir molhado”. Todas as leituras antigas são recalculadas.'),
+    disp?.origem === 'real' ? el('button', { type: 'button', class: 'botao', onclick: () => ctx.ir(`#/placa/${disp.id}`) }, 'Calibrar com o modo ao vivo (mais rápido)') : null,
     el('div', { class: 'duas-colunas' },
       el('button', { type: 'button', class: 'botao contorno', disabled: !recente, onclick: medir('seco') }, 'Medir seco'),
       el('button', { type: 'button', class: 'botao contorno', disabled: !recente, onclick: medir('molhado') }, 'Medir molhado')),
@@ -831,17 +832,20 @@ export async function chegouNovidade(ctx, chave) {
 // ---------------------------------------------------------------------------
 const NOMES_SENSOR = { temp: 'Temperatura (BME280)', umid: 'Umidade do ar (BME280)', press: 'Pressão (BME280)', luz: 'Luz (BH1750)' };
 
-function janelaToken(ctx, { token, placa, origem, novo }) {
+function janelaToken(ctx, { token, placa, origem, novo, tipo = 'plantas' }) {
   const { el } = ctx;
   const fechar = () => fundo.remove();
   const repo = 'https://github.com/cristianojoseblanco/home-analysis';
+  const segredo = tipo === 'ar' ? 'SIMULADOR_TOKEN_AR' : 'SIMULADOR_TOKEN';
+  const pasta = tipo === 'ar' ? 'firmware/ar' : 'firmware/plantas';
   const passos = origem === 'simulado'
     ? el('ol', { class: 'passos' },
-      el('li', {}, 'No GitHub, abra ', el('a', { href: `${repo}/settings/secrets/actions/new`, target: '_blank', rel: 'noopener' }, 'Settings → Secrets → Actions → New secret'), '. Nome: ', el('code', {}, 'SIMULADOR_TOKEN'), '. Valor: o token acima.', novo ? ' (Se o segredo já existe, edite e troque o valor.)' : ''),
+      el('li', {}, 'No GitHub, abra ', el('a', { href: `${repo}/settings/secrets/actions/new`, target: '_blank', rel: 'noopener' }, 'Settings → Secrets → Actions → New secret'), '. Nome: ', el('code', {}, segredo), '. Valor: o token acima.', novo ? ' (Se o segredo já existe, edite e troque o valor.)' : ''),
       el('li', {}, 'Abra ', el('a', { href: `${repo}/actions/workflows/simulador.yml`, target: '_blank', rel: 'noopener' }, 'Actions → Simulador (dados fictícios)'), ', toque em “Run workflow”, escreva ', el('code', {}, '30'), ' em dias e confirme.'),
-      el('li', {}, 'Em uns 2 minutos, 30 dias de dados fictícios aparecem nas plantas. Depois ele roda sozinho a cada 15 minutos.'))
+      el('li', {}, `Em uns 2 minutos, 30 dias de dados fictícios aparecem ${tipo === 'ar' ? 'na página do CO₂' : 'nas plantas'}. Depois ele roda sozinho a cada 15 minutos.`))
     : el('ol', { class: 'passos' },
-      el('li', {}, 'Guarde o token: ele vai no arquivo ', el('code', {}, 'secrets.py'), ' da placa (', el('code', {}, 'DISPOSITIVO_TOKEN'), '). O firmware vem no próximo passo do projeto.'),
+      el('li', {}, 'Com o Thonny, copie para a placa os arquivos de ', el('code', {}, 'firmware/comum'), ' e de ', el('code', {}, pasta), ' (o passo a passo está no README do firmware).'),
+      el('li', {}, 'Na placa, salve o ', el('code', {}, 'secrets_exemplo.py'), ' como ', el('code', {}, 'secrets.py'), ' com o Wi-Fi e este token em ', el('code', {}, 'TOKEN'), '.'),
       el('li', {}, 'Nunca coloque o token no GitHub nem mande por mensagem.'));
   const fundo = el('div', { class: 'janela-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Token da placa' },
     el('div', { class: 'janela' },
@@ -858,25 +862,38 @@ function janelaToken(ctx, { token, placa, origem, novo }) {
 function formNovaPlaca(ctx, aoCriar) {
   const { el } = ctx;
   let origem = 'simulado';
+  let tipo = 'plantas';
   const nome = el('input', { class: 'input', maxlength: '40', value: 'Placa das plantas' });
+  const temCo2 = !ctx.S.projetos || Boolean(ctx.S.projetos.co2);
   const plantasDisponiveis = Object.entries(PLANTAS).filter(([k]) => !ctx.S.projetos || ctx.S.projetos[k]);
   const marcadas = new Set(['cacto']);
   const ambiente = { ligado: true };
   const corpo = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   const montar = () => {
     corpo.replaceChildren(
+      temCo2 ? el('div', { class: 'campo' }, el('span', {}, 'Que placa'),
+        el('div', { class: 'escolha-tipo' }, [['plantas', 'Plantas e ambiente', 'Solo dos vasos, ar, pressão e luz'], ['ar', 'Ar do quarto', 'CO₂, temperatura e umidade (SCD41)']].map(([v, r, d]) => el('button', {
+          type: 'button', class: `opcao${tipo === v ? ' marcada' : ''}`, 'aria-pressed': String(tipo === v),
+          onclick: () => {
+            if (tipo === v) return;
+            tipo = v;
+            if (['Placa das plantas', 'Ar do quarto'].includes(nome.value.trim())) nome.value = v === 'ar' ? 'Ar do quarto' : 'Placa das plantas';
+            montar();
+          },
+        }, el('strong', {}, r), el('span', { class: 'mini' }, d))))) : null,
       el('label', { class: 'campo' }, el('span', {}, 'Nome'), nome),
       el('div', { class: 'campo' }, el('span', {}, 'Tipo'),
         el('div', { class: 'escolha-tipo' }, [['simulado', 'Simulada', 'Dados fictícios do simulador, para testar'], ['real', 'Real', 'ESP32 de verdade, com sensores']].map(([v, r, d]) => el('button', {
           type: 'button', class: `opcao${origem === v ? ' marcada' : ''} ${v === 'simulado' ? 'opcao-ficticio' : 'opcao-real'}`, 'aria-pressed': String(origem === v),
           onclick: () => { origem = v; montar(); },
         }, el('strong', {}, r), el('span', { class: 'mini' }, d))))),
-      el('div', { class: 'campo' }, el('span', {}, 'Sensor de solo em qual vaso'),
+      tipo === 'ar' ? el('p', { class: 'texto-suave', style: 'margin:0' }, 'A placa do ar mede CO₂, temperatura e umidade com o SCD41, a cada 5 minutos. Os números ficam na página “CO₂ e qualidade do ar”, separados da Estação do tempo.') : null,
+      tipo === 'ar' ? null : el('div', { class: 'campo' }, el('span', {}, 'Sensor de solo em qual vaso'),
         plantasDisponiveis.map(([k, pl]) => el('button', {
           type: 'button', class: 'item-check', 'aria-pressed': String(marcadas.has(k)),
           onclick: () => { if (marcadas.has(k)) marcadas.delete(k); else marcadas.add(k); montar(); },
         }, el('span', { class: 'caixa' }, marcadas.has(k) ? '✓' : ''), `${pl.nome} (solo_${k})`))),
-      el('button', {
+      tipo === 'ar' ? null : el('button', {
         type: 'button', class: 'item-check', 'aria-pressed': String(ambiente.ligado),
         onclick: () => { ambiente.ligado = !ambiente.ligado; montar(); },
       }, el('span', { class: 'caixa' }, ambiente.ligado ? '✓' : ''), 'Ambiente: temperatura, umidade e pressão (BME280) e luz (BH1750)'),
@@ -884,13 +901,15 @@ function formNovaPlaca(ctx, aoCriar) {
         type: 'button', class: 'botao', onclick: async (ev) => {
           ev.target.disabled = true;
           try {
-            const r = ctx.ok(await ctx.sb.rpc('criar_dispositivo', {
-              p_casa: ctx.S.casaId, p_nome: nome.value.trim() || 'Placa', p_origem: origem,
-              p_plantas: [...marcadas], p_ambiente: ambiente.ligado,
-            }));
+            const r = tipo === 'ar'
+              ? ctx.ok(await ctx.sb.rpc('criar_dispositivo_ar', { p_casa: ctx.S.casaId, p_nome: nome.value.trim() || 'Ar do quarto', p_origem: origem }))
+              : ctx.ok(await ctx.sb.rpc('criar_dispositivo', {
+                p_casa: ctx.S.casaId, p_nome: nome.value.trim() || 'Placa', p_origem: origem,
+                p_plantas: [...marcadas], p_ambiente: ambiente.ligado,
+              }));
             limparCache();
             aoCriar();
-            janelaToken(ctx, { token: r.token, placa: nome.value.trim(), origem, novo: false });
+            janelaToken(ctx, { token: r.token, placa: nome.value.trim(), origem, novo: false, tipo });
           } catch { ev.target.disabled = false; }
         },
       }, origem === 'simulado' ? 'Criar placa simulada' : 'Criar placa real'));
@@ -917,16 +936,18 @@ function cartaoPlaca(ctx, d) {
       el('span', {}, !d.ativo ? 'Pausada: recusa envios' : ultima ? `${viva ? 'Mandando dados' : 'Sem dados recentes'} · última leitura ${haQuanto(ultima)}` : 'Ainda não mandou nada')),
     el('div', { class: 'lista' }, d.sensores.map((s) => el('div', { class: 'linha-lista', style: 'align-items:flex-start' },
       el('span', { style: 'display:flex;flex-direction:column;gap:2px;min-width:0' },
-        el('span', {}, s.projeto ? `Solo · ${PLANTAS[s.projeto]?.nome || s.projeto}` : (NOMES_SENSOR[s.chave] || s.nome)),
+        el('span', {}, s.grandeza === 'umidade_solo' ? `Solo · ${PLANTAS[s.projeto]?.nome || s.projeto}` : s.modelo === 'SCD41' ? `${s.nome} (SCD41)` : (NOMES_SENSOR[s.chave] || s.nome)),
         el('code', { class: 'mini' }, s.chave)),
       el('span', { class: 'mini', style: 'text-align:right' },
         s.ultima ? `${comUnidade(fmt(s.ultima.valor, DECIMAIS[s.grandeza] ?? 1), s.unidade)}${s.ultima.bruto !== null && s.ultima.bruto !== undefined ? ` (bruto ${fmt(s.ultima.bruto, 0)})` : ''}` : 'sem leitura',
         el('br'), `${fmt(s.n || 0, 0)} leituras`)))),
+    el('button', { type: 'button', class: 'botao contorno', onclick: () => ctx.ir(`#/placa/${d.id}`) },
+      d.origem === 'simulado' ? 'Montagem e calibração (demonstração)' : 'Montagem e calibração ao vivo'),
     el('div', { class: 'acoes-placa' },
       el('button', { type: 'button', class: 'botao contorno pequeno', onclick: () => acao(async () => {
         if (!window.confirm(`Gerar um token novo para “${d.nome}”? O atual para de funcionar na hora.`)) throw new Error('cancelado');
         const token = ctx.ok(await ctx.sb.rpc('novo_token_dispositivo', { p_dispositivo: d.id }));
-        janelaToken(ctx, { token, placa: d.nome, origem: d.origem, novo: true });
+        janelaToken(ctx, { token, placa: d.nome, origem: d.origem, novo: true, tipo: d.sensores.some((s) => s.grandeza === 'co2') ? 'ar' : 'plantas' });
       }) }, 'Novo token'),
       el('button', { type: 'button', class: 'botao contorno pequeno', onclick: () => acao(async () => {
         ctx.ok(await ctx.sb.rpc('definir_dispositivo_ativo', { p_dispositivo: d.id, p_ativo: !d.ativo }));

@@ -137,3 +137,96 @@ python3 testes/push/teste_cifra.py               # criptografia conferida pela h
 O serviço de push falso confere a assinatura VAPID e decifra cada aviso de
 dois jeitos independentes (a biblioteca `http_ece`, a mesma do `pywebpush`, e
 uma implementação própria da RFC 8291).
+
+## Avisos dos projetos, chuva chegando, modo ao vivo, ar do quarto, plano grátis, relatório e INMET (014)
+
+### Como instalar
+
+1. **SQL:** rode `014_avisos_ao_vivo_ar_relatorio.sql` no SQL Editor. Se o
+   Supabase perguntar sobre tabelas sem RLS, toque em "Run and enable RLS"
+   (todas já nascem com RLS ligado; é só a conferência dele).
+2. **Função de avisos:** já é publicada sozinha pelo GitHub a cada mudança em
+   `supabase/functions/` (enquanto o token `SUPABASE_ACCESS_TOKEN` valer; um
+   token novo só é preciso para publicar de novo, a função continua no ar).
+3. **Opcional, placa do ar simulada:** no app, Perfil → Placas → Nova placa →
+   "Ar do quarto" → Simulada. Guarde o token no GitHub como `SIMULADOR_TOKEN_AR`
+   e rode o "Simulador (dados fictícios)" com 30 dias.
+4. **Opcional, INMET:** peça um token da API por e-mail a
+   `cadastro.act@inmet.gov.br`. Depois, na Estação do tempo → "Placa × fontes
+   oficiais" → "Comparar também com o INMET": escolha a estação e cole o token.
+
+### Avisos novos
+
+| Aviso | Quando | Para quem |
+| --- | --- | --- |
+| Chamada de ajuda do quarto | Na hora (urgente, fica na tela); depois "fulano está indo" e "chamada atendida" | Quem vê o Quarto (sempre ligado, como o SOS) |
+| Sua encomenda chegou | Outra pessoa marcou como recebida | Quem cadastrou |
+| Chegou uma encomenda | Registrada fora da lista | Os outros que veem as Encomendas |
+| Encomendas para hoje | 8h: as previstas para o dia (começo ou último dia da janela) | Quem vê as Encomendas |
+| Encomenda atrasada? | Um dia depois do fim da previsão, se não foi marcada | Quem cadastrou |
+| Chegou em casa / chegou bem / está a caminho | Ao tocar no Fora de casa (o "saí" não avisa) | Quem vê o Fora de casa, só se a pessoa compartilha os deslocamentos |
+| Seu banho acaba em 5 minutos | 5 min antes do tempo da casa acabar (com quantos esperam na fila) | Quem ligou o chuveiro |
+| Chuva chegando (ou trovoada) | A previsão da próxima hora virou chuva, das 6h às 23h; um aviso por chuva | Quem vê o guarda-chuva e ligou o aviso |
+| CO₂ alto | Acima de 1.400 ppm por 15 min (rearma abaixo de 1.000) | Quem vê o CO₂ e ligou o aviso |
+| Relatório do mês | Dia 1, 9h, com números só de dados reais | Todos (dá para desligar) |
+
+O código de rastreio das encomendas nunca vai no aviso.
+
+**Não incomodar por tipo:** SOS, chamada do quarto, banho e teste passam
+sempre (são na hora, ou a pessoa pediu, como entrar na fila do banho); chuva
+chegando e CO₂ alto não saem (depois não servem mais); o resto espera o fim.
+
+**Chuva chegando, honestamente:** no Brasil o Open-Meteo dá a previsão de hora
+em hora de modelos do tempo, não de radar (o "a cada 15 minutos" dele aqui é
+interpolado). Então o aviso diz "a partir das 15h", não "em 12 minutos". A
+regra fica em `app/guarda_chuva.js`, a mesma no app e na função.
+
+### Modo ao vivo das placas
+
+```
+dono liga no app (iniciar_ao_vivo, 5 a 120 min, só placa real)
+  → a placa fica sabendo ao ligar (config_dispositivo) ou no próximo envio
+    (a resposta de registrar_leituras traz "ao_vivo")
+  → mede e manda a cada 5 s; o que foi medido dentro da sessão vai para
+    leituras_ao_vivo (apagadas em 2 dias), não para o histórico
+  → a tela lê com ao_vivo() a cada 3 s; a calibração usa a mediana de 6
+    leituras (método "assistente")
+  → acaba no tempo, no "Encerrar", ou se a placa perde a conexão
+```
+
+Assim o sensor de solo no ar ou na água (calibração) e o sinal medido andando
+pela casa (mapa do Wi-Fi) não sujam o histórico nem disparam "hora de regar".
+
+| Tabela | O que guarda |
+| --- | --- |
+| `sessoes_ao_vivo` | Cada sessão (motivo, início e fim); o Vigia marca esses períodos |
+| `leituras_ao_vivo` | Leituras do modo ao vivo (2 dias) |
+| `mapas_wifi`, `pontos_wifi` | Planta da casa (metros), roteador e pontos medidos (mediana, n, desvio, origem da placa) |
+| `leituras_hora` | Média, mínimo e máximo de cada hora das leituras com mais de 90 dias |
+| `oficiais_leituras` | Leituras horárias da estação do INMET escolhida (dado público, 400 dias) |
+| `privado.uso_diario` | Quantas vezes por dia o banco acordou a função (o plano conta chamadas) |
+| `privado.rotinas` | Rotinas que rodam uma vez por dia ou por mês |
+
+### Plano grátis
+
+O plano grátis do Supabase dá 500 MB de banco e 500 mil chamadas de funções
+por mês. Às 3h, as leituras com mais de 90 dias viram média, mínimo e máximo
+de cada hora (`compactar_leituras`); a série dos gráficos junta as duas
+coisas, então o gráfico de meses atrás continua igual. O dono vê o uso em
+Perfil → Uso do plano grátis (`uso_do_plano`).
+
+### Agendamentos
+
+| Quando | O quê |
+| --- | --- |
+| A cada minuto | Fim do banho; a cada 15 min, acorda a função para a chuva chegando |
+| A cada 5 min | `vigiar_ar` (CO₂ alto) |
+| A cada hora (minuto 23) | `rotinas`: 8h encomendas do dia, dia 1 às 9h relatório, 3h compactação e limpeza; com o token do INMET, acorda a função para buscar a estação |
+
+### Testes (fora do Supabase)
+
+```
+psql … -f supabase/014_avisos_ao_vivo_ar_relatorio.sql
+psql … -f testes/sql/teste_014.sql            # 13 grupos de testes, numa transação desfeita no fim
+python3 testes/push/teste_funcao_local.py     # agora também chuva chegando e INMET (com servidores falsos)
+```

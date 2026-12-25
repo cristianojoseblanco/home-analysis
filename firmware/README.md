@@ -5,8 +5,9 @@ arquivos ficam todos na raiz: copie os `.py` de `comum/` e da pasta da placa.
 
 | Pasta | O que tem |
 | --- | --- |
-| `comum/` | Ciclo da placa (mede, guarda e entrega), Wi-Fi, relógio pela internet, envio ao app, fila no arquivo, luz azul e os drivers BME280, BH1750 e solo capacitivo |
+| `comum/` | Ciclo da placa (mede, guarda e entrega; modo ao vivo), Wi-Fi, relógio pela internet, envio ao app, fila no arquivo, luz azul e os drivers BME280, BH1750, solo capacitivo e SCD41 (CO₂) |
 | `plantas/` | Placa das plantas: `config.py` (pinos e vasos), `sensores.py`, `main.py` (liga sozinho), `teste_sensores.py` (testa sem mandar nada) e o modelo `secrets_exemplo.py` |
+| `ar/` | Placa do ar do quarto (SCD41: CO₂, temperatura e umidade): `config.py` (pinos e altitude), `sensores.py`, `main.py` e o modelo `secrets_exemplo.py` |
 
 Passo a passo de montagem, solda, gravação e calibração:
 [Guia de montagem e solda da placa das plantas](https://claude.ai/artifact/MJ7dXn2kveRNsZHbLXgMF5).
@@ -52,6 +53,33 @@ Proteções:
 - depois de 30 minutos ligada, o watchdog reinicia a placa se ela travar por
   3 minutos, e há um reinício preventivo por dia (os dois no `config.py`).
 
+## Modo ao vivo (montagem, calibração e mapa do Wi-Fi)
+
+Quando o dono liga o modo ao vivo no app (Perfil → Placas → "Montagem e
+calibração ao vivo", ou o Mapa do Wi-Fi), a placa passa a medir e mandar a
+cada 5 segundos até a sessão acabar. Ela fica sabendo ao ligar (aperte o
+botão **EN** da placa para ser na hora) ou no próximo envio normal, e a
+cada envio o app diz se a sessão continua. Essas leituras vão para uma
+tabela à parte no app: não entram no histórico nem disparam avisos. Sem
+conexão, a placa sai do modo ao vivo e volta ao ritmo normal.
+
+## Placa do ar do quarto (SCD41)
+
+O SCD41 vai no mesmo I2C: **VIN no 3V3, GND no GND, SDA no GPIO21, SCL no
+GPIO22** (endereço 0x62). Ele mede CO₂ de verdade (absorção de
+infravermelho), uma medida a cada 5 s; a placa manda a cada 5 minutos.
+
+- A altitude (`ALTITUDE_M` no `config.py`, 760 m em São Bernardo) corrige a
+  medida pela pressão do ar.
+- A autocalibração fica ligada: o sensor supõe que vê ar de fora (~420 ppm)
+  pelo menos uma vez por semana. Abrir a janela do quarto de vez em quando
+  basta. Para calibrar na hora: 3 minutos ao ar livre e `recalibrar(420)`.
+- A temperatura do SCD41 sai um pouco alta (ele se esquenta); ajuste
+  `OFFSET_TEMPERATURA_C` comparando com um termômetro.
+
+Para gravar: copie os `.py` de `comum/` e de `ar/` para a placa e salve o
+`secrets.py` com o Wi-Fi e o token da placa **real** do ar.
+
 ## Segredos
 
 O `secrets.py` (Wi-Fi e token) existe **só na placa**. Ele está no
@@ -69,9 +97,10 @@ python3 -m unittest discover -s testes/firmware -v
 ```
 
 Rodam no computador com hardware falso (`testes/firmware/falsos/`): contas do
-BME280 contra o datasheet, BH1750, solo, fila, envio, relógio e o ciclo
-inteiro (sem internet, sem relógio, token recusado, placa pausada, placa
-simulada, sensor que some, fila cheia, watchdog). O GitHub também compila cada
+BME280 contra o datasheet, BH1750, solo, SCD41 (CRC, conversões, comandos que
+ele recusa medindo), fila, envio, relógio, o ciclo inteiro (sem internet, sem
+relógio, token recusado, placa pausada, placa simulada, sensor que some, fila
+cheia, watchdog, modo ao vivo) e a placa do ar. O GitHub também compila cada
 arquivo com o `mpy-cross`, para garantir que tudo é MicroPython válido.
 
 `testes/firmware/e2e_placa.py` simula dias de leituras mandando para um banco

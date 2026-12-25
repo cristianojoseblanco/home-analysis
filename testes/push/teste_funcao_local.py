@@ -1,7 +1,8 @@
 """Teste de ponta a ponta da função de avisos, sem celular e sem Supabase:
 
-  banco Postgres local (com o 013) → função "notificar" rodando no Deno →
-  serviço de push falso (confere VAPID e decifra) + Open-Meteo falso.
+  banco Postgres local (com o 013 e o 014) → função "notificar" rodando no
+  Deno → serviço de push falso (confere VAPID e decifra) + Open-Meteo e INMET
+  falsos.
 
 Uso (com o banco de teste no ar):
   python3 testes/push/teste_funcao_local.py
@@ -58,8 +59,38 @@ def previsao_falsa() -> dict:
                        'precipitation_probability': prob, 'precipitation': mm}}
 
 
-def post(segredo: str | None) -> tuple:
-    pedido = urllib.request.Request(f'http://127.0.0.1:{PORTA_FUNCAO}/', data=b'{"motivo":"teste"}', method='POST',
+def previsao_chuva_proxima_hora() -> dict:
+    """Seco até agora; chuva forte (80%, 2 mm, trovoada) na hora que começa daqui a pouco."""
+    agora = datetime.now(timezone.utc)
+    ini = agora.replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
+    horas = [ini + timedelta(hours=i) for i in range(30)]
+    proxima = agora.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    prob, mm, cod = [], [], []
+    for h in horas:
+        inicio_da_hora = h - timedelta(hours=1)            # o valor marcado às 16h vale para 15h–16h
+        chove = proxima <= inicio_da_hora < proxima + timedelta(hours=2)
+        prob.append(80 if chove else 5)
+        mm.append(2.0 if chove else 0.0)
+        cod.append(95 if chove else 2)
+    return {'hourly': {'time': [int(h.timestamp()) for h in horas], 'precipitation_probability': prob,
+                       'precipitation': mm, 'weather_code': cod}}
+
+
+def linhas_inmet_falsas() -> list:
+    """Três horas recentes da estação A771, no formato da API (texto, hora UTC)."""
+    base = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=4)
+    linhas = []
+    for k in range(3):
+        h = base + timedelta(hours=k)
+        linhas.append({'CD_ESTACAO': 'A771', 'DT_MEDICAO': h.strftime('%Y-%m-%d'), 'HR_MEDICAO': h.strftime('%H00'),
+                       'TEM_INS': f'{21.5 + k:.1f}', 'UMD_INS': str(80 - 3 * k), 'PRE_INS': '923.4', 'PTO_INS': '17.9',
+                       'CHUVA': '0', 'RAD_GLO': None, 'VEN_VEL': '1.8'})
+    return linhas
+
+
+def post(segredo: str | None, motivo: str = 'teste') -> tuple:
+    corpo = json.dumps({'motivo': motivo}).encode()
+    pedido = urllib.request.Request(f'http://127.0.0.1:{PORTA_FUNCAO}/', data=corpo, method='POST',
                                     headers={'Content-Type': 'application/json', **({'x-segredo': segredo} if segredo else {})})
     try:
         with urllib.request.urlopen(pedido, timeout=60) as r:
@@ -163,6 +194,46 @@ def principal() -> int:
             status, resp = post(segredo)
             conferir(status == 200 and resp['entrega']['avisos'] == 0 and resp['guarda_chuva']['pendentes'] == 0,
                      f'segunda chamada: nada a fazer ({resp})')
+
+            # --- chuva chegando (motivo "chuva", a cada 15 min) ---
+            servico.previsao = previsao_chuva_proxima_hora()
+            servico.recebidos.clear()
+            servico.pedidos_previsao.clear()
+            hora_brasilia = (datetime.now(timezone.utc) + timedelta(hours=1) - timedelta(hours=3)).hour
+            status, resp = post(segredo, 'chuva')
+            conferir(status == 200 and resp['chuva']['casas'] == 0, f'chuva: ninguém quer o aviso, nem consulta ({resp.get("chuva")})')
+            sql(f"update preferencias_aviso set chuva = true where user_id = '{CRIS}'")
+            status, resp = post(segredo, 'chuva')
+            if 6 <= hora_brasilia < 23:
+                conferir(resp['chuva'] == {'casas': 1, 'avisados': 1, 'falhas': 0}, f"chuva: 1 casa, 1 aviso ({resp['chuva']})")
+                tit = sorted(r['texto']['titulo'] for r in servico.recebidos if r['nome'] == 'ok1')
+                conferir(tit == ['Trovoada chegando'], f'chuva: chegou no aparelho ({tit})')
+                corpo = next((r['texto']['corpo'] for r in servico.recebidos if r['nome'] == 'ok1'), '')
+                conferir('Previsão de modelo, hora a hora.' in corpo and 'roupa no varal' in corpo, f'chuva: texto honesto ({corpo})')
+                cab = {k.lower(): v for r in servico.recebidos if r['nome'] == 'ok1' for k, v in r['cabecalhos'].items()}
+                conferir(cab.get('ttl') == '3600', f"chuva: vale 1 hora no serviço de push (TTL {cab.get('ttl')})")
+                status, resp = post(segredo, 'chuva')
+                conferir(resp['chuva']['avisados'] == 0, 'chuva: a mesma chuva não avisa duas vezes')
+            else:
+                print(f'  (pulado: agora é madrugada em Brasília ({hora_brasilia}h) e a chuva chegando não avisa de noite)')
+            conferir('weather_code' in (servico.pedidos_previsao[-1] if servico.pedidos_previsao else ''), 'chuva: pede o código do tempo (trovoada)')
+
+            # --- INMET (motivo "hora", com o token) ---
+            servico.inmet = linhas_inmet_falsas()
+            status, resp = post(segredo, 'hora')
+            conferir(resp['inmet'] == {'estacoes': 0}, f"INMET: sem token, nada ({resp['inmet']})")
+            sql(f"insert into privado.config (chave, valor) values ('url_inmet', {literal(f'https://127.0.0.1:{PORTA_PUSH}/inmet')}), "
+                "('inmet_token', 'tokenteste123') on conflict (chave) do update set valor = excluded.valor")
+            sql("""update projetos set config = config || '{"inmet_estacao": "A771"}' where chave = 'estacao'""")
+            status, resp = post(segredo, 'hora')
+            conferir(resp['inmet'] == {'estacoes': 1, 'gravadas': 3}, f"INMET: 3 horas gravadas ({resp['inmet']})")
+            conferir(sql("select count(*) || '|' || max(temperatura) from oficiais_leituras where estacao = 'A771'") == '3|23.5', 'INMET: no banco')
+            conferir(servico.pedidos_inmet and servico.pedidos_inmet[-1].endswith('/A771/tokenteste123'), 'INMET: pediu com o token')
+            sql("update privado.config set valor = 'recusar123' where chave = 'inmet_token'")
+            status, resp = post(segredo, 'hora')
+            erro = sql("select valor from privado.config where chave = 'inmet_erro'")
+            conferir(erro == 'A771: o INMET recusou o token (HTTP 403)', f'INMET: erro guardado ({erro})')
+            conferir('recusar123' not in erro, 'INMET: o token não vai para a mensagem de erro')
         finally:
             deno.terminate()
             try:
@@ -173,6 +244,9 @@ def principal() -> int:
             if falhas:
                 print('--- saída da função ---\n' + saida)
 
+    sql("delete from privado.config where chave in ('url_inmet', 'inmet_token', 'inmet_erro', 'inmet_coletado_em'); "
+        "delete from oficiais_leituras; delete from privado.alertas where tipo = 'chuva'; "
+        "update projetos set config = config - 'inmet_estacao' where chave = 'estacao'")
     estado, liberado = estado_antes['guarda'].split(',')
     sql(f"update privado.config set valor = {literal(estado_antes['fuso'])} where chave = 'fuso'")
     sql(f"update privado.config set valor = {literal(estado_antes['open_meteo'])} where chave = 'url_open_meteo'")

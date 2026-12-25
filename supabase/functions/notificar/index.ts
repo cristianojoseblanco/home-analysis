@@ -3,8 +3,12 @@
 // O banco chama esta função (pelo pg_net) quando entra um aviso na caixa
 // de saída, e a cada minuto se algo ficou pendente. Ela:
 //   1. cria as chaves do servidor de avisos (VAPID) na primeira vez;
-//   2. faz o lembrete de guarda-chuva de quem está no horário;
-//   3. entrega os avisos pendentes em cada aparelho (Web Push).
+//   2. a cada 15 min (motivo "chuva"): olha se vai chover na próxima hora
+//      nas casas onde alguém quer o aviso de chuva chegando;
+//   3. a cada hora (motivo "hora"), com o token do INMET: busca as leituras
+//      da estação oficial escolhida;
+//   4. faz o lembrete de guarda-chuva de quem está no horário;
+//   5. entrega os avisos pendentes em cada aparelho (Web Push).
 //
 // Segurança:
 //   • só atende quem manda o segredo certo no cabeçalho x-segredo (o banco
@@ -19,13 +23,16 @@
 
 import postgres from 'npm:postgres@3.4.5';
 import { cabecalhoVapid, cifrar, gerarChavesVapid, type ChavesVapid } from './webpush.ts';
-import { chuvaDoOpenMeteo, decidirGuardaChuva, urlChuva } from './guarda_chuva.js';
+import { chuvaDoOpenMeteo, decidirChuvaChegando, decidirGuardaChuva, urlChuva } from './guarda_chuva.js';
+import { linhasInmet, URL_INMET, urlInmet } from './inmet.js';
 
 // Por quanto tempo o serviço de push guarda o aviso se o celular estiver
 // desligado. Passou disso, o aviso perde o sentido.
 const VALIDADE_S: Record<string, number> = {
   sos: 6 * 3600, rega: 12 * 3600, placa: 6 * 3600, internet: 6 * 3600,
-  banho: 30 * 60, guarda_chuva: 3 * 3600, teste: 10 * 60,
+  banho: 15 * 60, guarda_chuva: 3 * 3600, teste: 10 * 60,
+  quarto: 2 * 3600, encomenda: 12 * 3600, chegada: 6 * 3600, chuva: 3600,
+  relatorio: 3 * 86400, ar: 2 * 3600,
 };
 const LOTE = 50;
 const ORCAMENTO_MS = 25_000;   // depois disso não pega lote novo (a função tem limite de tempo)
@@ -98,6 +105,61 @@ async function guardaChuva() {
     }
   }
   return { pendentes: pendentes.length, avisados, falhas };
+}
+
+// ---------------------------------------------------------------------------
+// Chuva chegando (a cada 15 minutos)
+// ---------------------------------------------------------------------------
+async function chuvaChegando() {
+  const casas = await sql!`
+    select casa_id, latitude::float8 as latitude, longitude::float8 as longitude from privado.chuva_casas()`;
+  if (!casas.length) return { casas: 0, avisados: 0, falhas: 0 };
+  const base = (await config('url_open_meteo')) || 'https://api.open-meteo.com/v1/forecast';
+  let avisados = 0, falhas = 0;
+  for (const c of casas) {
+    try {
+      const r = await fetch(urlChuva(c.latitude, c.longitude, base), { signal: AbortSignal.timeout(ESPERA_PUSH_MS) });
+      if (!r.ok) throw new Error(`o Open-Meteo respondeu ${r.status}`);
+      const d = decidirChuvaChegando(chuvaDoOpenMeteo(await r.json()));
+      if (!d.vai) continue;
+      const [res] = await sql!`
+        select privado.concluir_chuva(${c.casa_id}, ${new Date(d.inicio!)}, ${new Date(d.fim!)}, ${d.titulo!}, ${d.corpo!}) as n`;
+      avisados += Number(res.n) || 0;
+    } catch (e) {
+      falhas++;   // tenta de novo em 15 minutos
+      console.error(`Chuva chegando: ${(e as Error).message}`);
+    }
+  }
+  return { casas: casas.length, avisados, falhas };
+}
+
+// ---------------------------------------------------------------------------
+// Estação oficial do INMET (a cada hora, só com o token configurado)
+// ---------------------------------------------------------------------------
+async function oficiais() {
+  const token = await config('inmet_token');
+  if (!token) return { estacoes: 0 };
+  const base = (await config('url_inmet')) || URL_INMET;
+  const pendentes = await sql!`select estacao, desde from privado.inmet_pendentes()`;
+  let gravadas = 0;
+  for (const p of pendentes) {
+    try {
+      const r = await fetch(urlInmet(p.estacao, new Date(p.desde).getTime(), Date.now(), token, base),
+                            { signal: AbortSignal.timeout(20_000) });
+      if (r.status === 204) continue;                  // nada novo
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403
+        ? `o INMET recusou o token (HTTP ${r.status})` : `o INMET respondeu HTTP ${r.status}`);
+      const linhas = linhasInmet(await r.json());
+      const [res] = await sql!`select privado.gravar_oficiais(${p.estacao}, ${sql!.json(linhas)}) as n`;
+      gravadas += Number(res.n) || 0;
+    } catch (e) {
+      // a mensagem nunca leva o endereço (que tem o token)
+      const msg = (e as Error).name === 'TimeoutError' ? 'o INMET não respondeu em 20 s' : (e as Error).message;
+      await sql!`select privado.marcar_erro_inmet(${`${p.estacao}: ${msg}`})`;
+      console.error(`INMET ${p.estacao}: ${msg}`);
+    }
+  }
+  return { estacoes: pendentes.length, gravadas };
 }
 
 // ---------------------------------------------------------------------------
@@ -186,11 +248,14 @@ Deno.serve(async (req) => {
   if (!sql) return Response.json({ ok: false, erro: 'SUPABASE_DB_URL ausente' }, { status: 500 });
   try {
     if (!(await autorizado(req))) return new Response('Proibido.', { status: 403 });
+    const motivo = String((await req.json().catch(() => ({})))?.motivo ?? '');
     const chaves = await garantirVapid();
     const contato = (await config('contato_vapid')) || 'https://cristianojoseblanco.github.io/home-analysis/';
+    const chuva = motivo === 'chuva' ? await chuvaChegando() : undefined;
+    const inmet = motivo === 'hora' ? await oficiais() : undefined;
     const guarda = await guardaChuva();
     const entrega = await entregar(chaves, contato);
-    return Response.json({ ok: true, guarda_chuva: guarda, entrega });
+    return Response.json({ ok: true, motivo, chuva, inmet, guarda_chuva: guarda, entrega });
   } catch (e) {
     console.error(e);
     return Response.json({ ok: false, erro: String((e as Error)?.message ?? e) }, { status: 500 });

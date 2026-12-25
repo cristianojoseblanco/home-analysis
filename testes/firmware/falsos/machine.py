@@ -18,6 +18,14 @@ AMBIENTE = {
     'solo': {34: 2780, 35: 2410},
     'ruido_solo': 0,
     'falha_ar': False,
+    # SCD41 (placa do ar): desligado nos testes das plantas
+    'tem_co2': False,
+    'end_co2': 0x62,
+    'co2': 812,
+    'co2_temp': 24.5,
+    'co2_umid': 61.0,
+    'co2_pronto': True,
+    'co2_estragar_crc': False,
 }
 
 # Calibração do exemplo do datasheet do BMP280 + umidade típica de um BME280.
@@ -93,8 +101,74 @@ class _LuzFalsa:
         return bytes([self.contagem >> 8, self.contagem & 0xFF])
 
 
+def _crc8(dados):
+    crc = 0xFF
+    for b in dados:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x31) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def _palavras(*ws):
+    out = bytearray()
+    for w in ws:
+        d = bytes([(w >> 8) & 0xFF, w & 0xFF])
+        out += d + bytes([_crc8(d)])
+    return bytes(out)
+
+
+class _CO2Falso:
+    """SCD41 de mentira: confere o CRC do que recebe e recusa o que não pode medindo."""
+
+    def __init__(self):
+        self.escritas = []
+        self.medindo = False
+        self.resposta = b''
+        self.altitude = 0
+        self.offset = None
+        self.serie = 0x0123456789AB
+
+    def escrever(self, dados):
+        cmd = (dados[0] << 8) | dados[1]
+        palavra = None
+        if len(dados) >= 5:
+            if _crc8(bytes(dados[2:4])) != dados[4]:
+                raise OSError(5)
+            palavra = (dados[2] << 8) | dados[3]
+        self.escritas.append((cmd, palavra))
+        so_parado = (0x2427, 0x241D, 0x362F, 0x2416, 0x3682, 0x3646)
+        if self.medindo and cmd in so_parado:
+            raise OSError(5)  # no modo periódico o SCD41 não aceita (responde NACK)
+        if cmd == 0x21B1:
+            self.medindo = True
+        elif cmd == 0x3F86:
+            self.medindo = False
+        elif cmd == 0xE4B8:
+            self.resposta = _palavras(0x8006 if AMBIENTE['co2_pronto'] else 0x8000)
+        elif cmd == 0xEC05:
+            t = int(round((AMBIENTE['co2_temp'] + 45) * 65535 / 175))
+            u = int(round(AMBIENTE['co2_umid'] * 65535 / 100))
+            self.resposta = _palavras(AMBIENTE['co2'], t, u)
+        elif cmd == 0x3682:
+            self.resposta = _palavras(self.serie >> 32, (self.serie >> 16) & 0xFFFF, self.serie & 0xFFFF)
+        elif cmd == 0x2427:
+            self.altitude = palavra
+        elif cmd == 0x241D:
+            self.offset = palavra
+        elif cmd == 0x362F:
+            self.resposta = _palavras(0x8000 + palavra - AMBIENTE['co2'])
+
+    def ler(self, n):
+        r = bytearray(self.resposta[:n])
+        if AMBIENTE['co2_estragar_crc'] and r:
+            r[0] ^= 0x01
+        return bytes(r)
+
+
 _ar = None
 _luz = None
+_co2 = None
 
 
 def dispositivos():
@@ -102,10 +176,15 @@ def dispositivos():
     return _ar, _luz
 
 
+def co2_falso():
+    return _co2
+
+
 def reiniciar_dispositivos():
-    global _ar, _luz
+    global _ar, _luz, _co2
     _ar = _ArFalso()
     _luz = _LuzFalsa()
+    _co2 = _CO2Falso()
 
 
 reiniciar_dispositivos()
@@ -161,6 +240,8 @@ class I2C:
             achados.append(AMBIENTE['end_luz'])
         if AMBIENTE['tem_ar']:
             achados.append(AMBIENTE['end_ar'])
+        if AMBIENTE['tem_co2']:
+            achados.append(AMBIENTE['end_co2'])
         return achados
 
     def _alvo(self, end):
@@ -168,6 +249,8 @@ class I2C:
             return 'ar'
         if AMBIENTE['tem_luz'] and end == AMBIENTE['end_luz']:
             return 'luz'
+        if AMBIENTE['tem_co2'] and end == AMBIENTE['end_co2']:
+            return 'co2'
         raise OSError(19)
 
     def readfrom_mem(self, end, reg, n):
@@ -181,13 +264,20 @@ class I2C:
         _ar.escrever(reg, dados)
 
     def writeto(self, end, dados):
-        if self._alvo(end) != 'luz':
+        alvo = self._alvo(end)
+        if alvo == 'co2':
+            _co2.escrever(dados)
+            return
+        if alvo != 'luz':
             raise OSError(19)
         for c in dados:
             _luz.comando(c)
 
     def readfrom(self, end, n):
-        if self._alvo(end) != 'luz':
+        alvo = self._alvo(end)
+        if alvo == 'co2':
+            return _co2.ler(n)
+        if alvo != 'luz':
             raise OSError(19)
         return _luz.ler(n)
 

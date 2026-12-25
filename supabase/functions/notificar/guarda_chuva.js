@@ -1,9 +1,15 @@
-// Lembrete de guarda-chuva: decide pela previsão de chuva do Open-Meteo.
-// O mesmo arquivo roda no app (página do guarda-chuva) e na função de
-// avisos do Supabase (cópia idêntica em supabase/functions/notificar/; um
-// teste confere que as duas não se separam). Sem dependências.
+// Lembrete de guarda-chuva e aviso de chuva chegando: decide pela previsão
+// de chuva do Open-Meteo. O mesmo arquivo roda no app (página do
+// guarda-chuva) e na função de avisos do Supabase (cópia idêntica em
+// supabase/functions/notificar/; um teste confere que as duas não se
+// separam). Sem dependências.
+//
+// Honestidade: no Brasil o Open-Meteo dá a previsão de hora em hora de
+// modelos do tempo (não é radar). "Chuva chegando" quer dizer "a previsão da
+// próxima hora mudou para chuva", com a precisão de uma hora.
 
 const HORA = 3600000;
+const MIN = 60000;
 
 // A regra olha as horas em que a pessoa costuma estar na rua.
 export const REGRA = {
@@ -22,7 +28,7 @@ export const FUSO_H = -3; // o Brasil está sem horário de verão desde 2019
 export function urlChuva(lat, lon, base = 'https://api.open-meteo.com/v1/forecast') {
   const p = new URLSearchParams({
     latitude: Number(lat).toFixed(2), longitude: Number(lon).toFixed(2),
-    hourly: 'precipitation_probability,precipitation',
+    hourly: 'precipitation_probability,precipitation,weather_code',
     forecast_days: '3', timeformat: 'unixtime', timezone: 'GMT',
   });
   return `${base}?${p}`;
@@ -31,7 +37,7 @@ export function urlChuva(lat, lon, base = 'https://api.open-meteo.com/v1/forecas
 const num = (v) => (Number.isFinite(v) ? v : null);
 
 // No Open-Meteo, a chance e a chuva marcadas às 15h valem para 14h–15h.
-// Devolve [{ t (início da hora, em ms), prob (%), mm }].
+// Devolve [{ t (início da hora, em ms), prob (%), mm, codigo (WMO) }].
 export function chuvaDoOpenMeteo(j) {
   const h = j && j.hourly;
   if (!h || !Array.isArray(h.time)) return [];
@@ -39,6 +45,7 @@ export function chuvaDoOpenMeteo(j) {
     t: s * 1000 - HORA,
     prob: num(h.precipitation_probability ? h.precipitation_probability[i] : null),
     mm: num(h.precipitation ? h.precipitation[i] : null),
+    codigo: num(h.weather_code ? h.weather_code[i] : null),
   }));
 }
 
@@ -95,4 +102,60 @@ export function decidirGuardaChuva(serie, { agora = Date.now(), dia = diaLocal(a
     inicioChuva: chuvosas.length ? chuvosas[0].hora : null,
     fimChuva: chuvosas.length ? chuvosas[chuvosas.length - 1].hora + 1 : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Chuva chegando (aviso de até 1 hora antes, para recolher a roupa do varal)
+// ---------------------------------------------------------------------------
+export const REGRA_CHUVA = {
+  antecedenciaMin: 60, // avisa quando a hora chuvosa começa em até 60 minutos
+  inicio: 6,           // só se a chuva começar entre 6h...
+  fim: 23,             // ...e 23h (hora de Brasília)
+  probMin: 50,         // hora chuvosa: chance ≥ 50% e ≥ 0,2 mm na hora...
+  mmMin: 0.2,
+  mmForte: 1,          // ...ou ≥ 1 mm na hora, com qualquer chance
+  probTrovoada: 30,    // ...ou trovoada prevista (códigos 95 a 99) com chance ≥ 30%
+  horasJuntas: 6,      // junta até 6 horas chuvosas seguidas numa chuva só
+};
+
+const ehTrovoada = (c) => c !== null && c !== undefined && c >= 95 && c <= 99;
+
+export function horaChuvosa(p, regra = REGRA_CHUVA) {
+  const prob = p.prob ?? 0;
+  const mm = p.mm ?? 0;
+  return (prob >= regra.probMin && mm >= regra.mmMin) || mm >= regra.mmForte
+    || (ehTrovoada(p.codigo) && prob >= regra.probTrovoada);
+}
+
+// serie: [{ t, prob, mm, codigo }] (como sai de chuvaDoOpenMeteo).
+// Devolve { vai, motivo, inicio, fim (ms), probMax, mmTotal, trovoada,
+// titulo, corpo, proximas (as próximas horas, para a tela) }.
+// motivo quando não vai: 'sem_previsao' | 'seco' | 'noite'.
+export function decidirChuvaChegando(serie, { agora = Date.now(), regra = REGRA_CHUVA } = {}) {
+  const horas = (serie || [])
+    .filter((p) => p.t + HORA > agora && (p.prob !== null || p.mm !== null))
+    .sort((a, b) => a.t - b.t);
+  const proximas = horas.slice(0, 12).map((p) => ({ ...p, hora: horaLocal(p.t), chuvosa: horaChuvosa(p, regra) }));
+  if (!horas.length || horas[0].t > agora + HORA) return { vai: false, motivo: 'sem_previsao', proximas };
+  const limite = agora + regra.antecedenciaMin * MIN;
+  const i = horas.findIndex((p) => p.t <= limite && horaChuvosa(p, regra));
+  if (i < 0) return { vai: false, motivo: 'seco', proximas };
+  let j = i;
+  while (j + 1 < horas.length && j - i + 1 < regra.horasJuntas
+         && horas[j + 1].t === horas[j].t + HORA && horaChuvosa(horas[j + 1], regra)) j += 1;
+  const chuva = horas.slice(i, j + 1);
+  const inicio = horas[i].t;
+  const fim = horas[j].t + HORA;
+  const hIni = horaLocal(Math.max(inicio, agora));
+  if (hIni < regra.inicio || hIni >= regra.fim) return { vai: false, motivo: 'noite', inicio, fim, proximas };
+  const probMax = Math.max(...chuva.map((p) => p.prob ?? 0));
+  const mmTotal = chuva.reduce((s, p) => s + (p.mm ?? 0), 0);
+  const trovoada = chuva.some((p) => ehTrovoada(p.codigo));
+  const ja = inicio <= agora;
+  const quando = ja ? 'Pode chover a qualquer momento' : `A previsão indica chuva a partir das ${horaLocal(inicio)}h`;
+  const duracao = chuva.length > 1 ? `, até umas ${horaLocal(fim) % 24}h` : '';
+  const titulo = trovoada ? 'Trovoada chegando' : 'Chuva chegando';
+  const corpo = `${quando}${duracao} (chance de ${Math.round(probMax)}%${mmTotal >= 0.5 ? `, cerca de ${fmt1(mmTotal)} mm` : ''}).`
+    + ' Se tem roupa no varal, é bom recolher. Previsão de modelo, hora a hora.';
+  return { vai: true, motivo: ja ? 'agora' : 'em_breve', inicio, fim, probMax, mmTotal, trovoada, titulo, corpo, proximas };
 }

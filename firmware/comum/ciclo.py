@@ -8,6 +8,12 @@
 #   5. entrega o que estiver pendente, do mais antigo para o mais novo.
 # Sem internet, as leituras vão para a fila no arquivo e seguem depois.
 #
+# Modo ao vivo (montagem, calibração e mapa do Wi-Fi): quando o dono liga no
+# app, a placa passa a medir e mandar a cada 5 segundos até a sessão acabar.
+# Ela fica sabendo ao ligar (ou apertar o botão EN) e a cada envio; essas
+# leituras vão para uma tabela à parte no app, fora do histórico. Sem
+# internet, sai do modo ao vivo e volta ao normal.
+#
 # Junto de cada leitura vai a saúde da placa (se o app tiver esses sensores):
 #   sinal_wifi: força do sinal em dBm (só quando está no Wi-Fi);
 #   latencia:   quanto durou o último envio que deu certo, em ms;
@@ -63,6 +69,9 @@ class Ciclo:
         self.falando = False      # o último contato com o app deu certo?
         self.ultimo_ok = None     # quando foi (relogio.mono())
         self.latencia_ms = None   # duração do último envio que deu certo
+        self.vivo_ate = None      # modo ao vivo até (relogio.mono()), ou None
+        self.vivo_intervalo = 5
+        self.vivo_motivo = None
 
     # ------------------------------------------------------------------ partida
     def iniciar(self):
@@ -118,9 +127,12 @@ class Ciclo:
         gc.collect()
 
     def esperar(self):
-        """Dorme até a próxima marca do intervalo (10:00, 10:10, 10:20...)."""
+        """Dorme até a próxima marca do intervalo (10:00, 10:10, 10:20...).
+        No modo ao vivo, só os poucos segundos até a próxima leitura."""
         u = relogio.agora_unix()
-        if u is not None:
+        if self.em_ao_vivo():
+            espera = self.vivo_intervalo
+        elif u is not None:
             espera = (u // self.intervalo + 1) * self.intervalo + 2 - u
         else:
             espera = self.intervalo
@@ -190,6 +202,8 @@ class Ciclo:
         sensores = c.get('sensores') or []
         self.chaves = set(s.get('chave') for s in sensores)
         self._novo_intervalo(c.get('intervalo_s'))
+        if 'ao_vivo' in c:
+            self._ao_vivo(c.get('ao_vivo') if c.get('ativo', True) else None)
         if not c.get('ativo', True):
             if self.estado != 'pausada':
                 log('Placa pausada no app: as leituras param até ela ser retomada.')
@@ -290,6 +304,8 @@ class Ciclo:
             log('Conexão com o app de volta.')
         self.estado = 'ok'
         self._novo_intervalo(r.get('intervalo_s'))
+        if 'ao_vivo' in r:
+            self._ao_vivo(r.get('ao_vivo'))
         aceitas = r.get('aceitas', 0)
         duplicadas = r.get('duplicadas', 0)
         rejeitadas = r.get('rejeitadas', 0)
@@ -299,7 +315,8 @@ class Ciclo:
             texto += ', %d repetidas' % duplicadas
         if rejeitadas:
             texto += ', %d recusadas' % rejeitadas
-        log(texto + '.')
+        if self.vivo_ate is None or rejeitadas:
+            log(texto + '.')  # no modo ao vivo, só o que foi recusado (senão é uma linha a cada 5 s)
         for erro in (r.get('erros') or [])[:3]:
             log('  recusada:', erro)
         if self.led:
@@ -309,8 +326,11 @@ class Ciclo:
     def _erro(self, e):
         if e.tipo in ('rede', 'servidor'):
             self.falando = False
+            self._sair_ao_vivo('sem conexão com o app')
         else:
             self._contato_ok()  # o app respondeu (recusou): a internet está funcionando
+            if e.tipo in ('token', 'pausada', 'origem'):
+                self._sair_ao_vivo('o app recusou')
         if e.tipo in ('rede', 'servidor'):
             if self.estado != 'sem_rede':
                 log('Sem conexão com o app (%s). As leituras ficam guardadas.' % e.mensagem)
@@ -335,6 +355,37 @@ class Ciclo:
             log('O app recusou o pedido:', e.mensagem)
         if self.led:
             self.led.piscar(3, 60)
+
+    # ------------------------------------------------------------------ modo ao vivo
+    def _ao_vivo(self, info):
+        """O app disse se há sessão ao vivo: {'motivo', 'restante_s', 'intervalo_s'} ou nada."""
+        if not isinstance(info, dict) or int(info.get('restante_s') or 0) <= 0:
+            self._sair_ao_vivo('encerrado no app')
+            return
+        restante = int(info.get('restante_s'))
+        passo = int(info.get('intervalo_s') or 5)
+        passo = 3 if passo < 3 else (60 if passo > 60 else passo)
+        entrando = self.vivo_ate is None
+        self.vivo_ate = relogio.mono() + restante
+        self.vivo_intervalo = passo
+        self.vivo_motivo = info.get('motivo') or 'montagem'
+        if entrando:
+            log('Modo ao vivo (%s): uma leitura a cada %d s por até %d min. As leituras não entram no histórico.'
+                % (self.vivo_motivo, passo, (restante + 59) // 60))
+
+    def _sair_ao_vivo(self, motivo):
+        if self.vivo_ate is None:
+            return
+        self.vivo_ate = None
+        log('Modo ao vivo encerrado (%s). Volta a ler a cada %d min.' % (motivo, self.intervalo // 60))
+
+    def em_ao_vivo(self):
+        if self.vivo_ate is None:
+            return False
+        if relogio.mono() >= self.vivo_ate:
+            self._sair_ao_vivo('o tempo da sessão acabou')
+            return False
+        return True
 
     def _novo_intervalo(self, s):
         if not s:
