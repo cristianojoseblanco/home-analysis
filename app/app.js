@@ -211,6 +211,7 @@ const nome = (id) => S.nomes[id] || 'Alguém';
 // O que os módulos de tela (plantas.js) usam daqui.
 const ctx = {
   el, icone, img3d, sb, S, ok, toast, ir, hora, ehDono, ehAdmin,
+  casa: () => vinculoAtual()?.casas || null,
   cabecalho: (...a) => cabecalho(...a), nav: (...a) => nav(...a),
   render: () => render(),
   copiar: async (t) => {
@@ -225,9 +226,16 @@ async function carregarContexto() {
     return;
   }
   S.perfil = ok(await sb.from('perfis').select('id, nome').eq('id', uid()).maybeSingle());
-  S.vinculos = ok(await sb.from('moradores')
-    .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade, dono_id )')
-    .eq('user_id', uid()));
+  // latitude/longitude chegam com o SQL 012; sem ele, carrega o resto normalmente
+  let vinculos = await sb.from('moradores')
+    .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade, dono_id, latitude, longitude )')
+    .eq('user_id', uid());
+  if (vinculos.error && /latitude|longitude/i.test(vinculos.error.message || '')) {
+    vinculos = await sb.from('moradores')
+      .select('casa_id, papel, compartilha_deslocamentos, casas ( id, nome, cidade, dono_id )')
+      .eq('user_id', uid());
+  }
+  S.vinculos = ok(vinculos);
   const salvo = localStorage.getItem('ha_casa');
   S.casaId = S.vinculos.some((v) => v.casa_id === salvo) ? salvo : (S.vinculos[0]?.casa_id || null);
   await carregarMoradores();
@@ -1199,6 +1207,50 @@ function secaoAcesso() {
     el('div', { class: 'lista' }, itens.map(linha)));
 }
 
+// Localização aproximada da casa: só para buscar a previsão do tempo usada na
+// rega das plantas. Guardada com 2 casas decimais (cerca de 1 km), sem endereço.
+function cartaoLocalCasa() {
+  const casa = vinculoAtual()?.casas || {};
+  const tem = casa.latitude !== null && casa.latitude !== undefined;
+  const arred = (x) => Math.round(x * 100) / 100;
+  const numero = (t) => Number(String(t).trim().replace(',', '.'));
+  const coord = (x) => Number(x).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const salvar = async (lat, lon) => {
+    const { error } = await sb.from('casas').update({ latitude: lat, longitude: lon }).eq('id', S.casaId);
+    if (error) {
+      toast(/latitude|longitude|column/i.test(error.message || '') ? 'Falta rodar o SQL 012 no Supabase.' : 'Não deu para salvar a localização.');
+      return;
+    }
+    if (vinculoAtual()?.casas) Object.assign(vinculoAtual().casas, { latitude: lat, longitude: lon });
+    toast(lat === null ? 'Localização apagada.' : 'Localização salva. A previsão da rega já considera o tempo.');
+    render();
+  };
+  const usarCelular = () => {
+    if (!navigator.geolocation) { toast('Este aparelho não informa a localização. Use “Digitar”.'); return; }
+    toast('Pegando a localização…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => salvar(arred(pos.coords.latitude), arred(pos.coords.longitude)),
+      () => toast('Sem permissão de localização. Use “Digitar”.'),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  };
+  const latIn = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Latitude, ex.: -23,69', 'aria-label': 'Latitude', value: tem ? coord(casa.latitude) : '' });
+  const lonIn = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Longitude, ex.: -46,56', 'aria-label': 'Longitude', value: tem ? coord(casa.longitude) : '' });
+  return el('section', { class: 'card' },
+    el('h2', { style: 'font-size:17px' }, 'Previsão do tempo'),
+    el('span', { class: 'mini' }, 'A localização da casa serve só para buscar a previsão do tempo que entra na rega das plantas. Fica guardada arredondada (cerca de 1 km), sem endereço, e só é enviada ao Open-Meteo, que devolve a previsão.'),
+    el('span', {}, tem ? `Definida: ${coord(casa.latitude)}, ${coord(casa.longitude)}` : 'Ainda não definida.'),
+    el('button', { type: 'button', class: 'botao contorno', onclick: usarCelular }, tem ? 'Atualizar com a localização deste celular' : 'Usar a localização deste celular (estando em casa)'),
+    el('details', { class: 'detalhes' },
+      el('summary', {}, 'Digitar'),
+      el('form', { style: 'display:flex;flex-direction:column;gap:10px', onsubmit: (e) => {
+        e.preventDefault();
+        const lat = numero(latIn.value), lon = numero(lonIn.value);
+        if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { toast('Confira os números: latitude entre −90 e 90, longitude entre −180 e 180.'); return; }
+        salvar(arred(lat), arred(lon));
+      } }, latIn, lonIn, el('button', { type: 'submit', class: 'botao' }, 'Salvar'))),
+    tem ? el('button', { type: 'button', class: 'botao contorno pequeno perigo', onclick: () => salvar(null, null) }, 'Apagar localização') : null);
+}
+
 async function telaPerfil() {
   await carregarMoradores();
   const v = vinculoAtual();
@@ -1250,6 +1302,8 @@ async function telaPerfil() {
         el('h2', { style: 'font-size:17px' }, 'Placas e sensores'),
         el('span', { class: 'mini' }, 'Cadastre placas ESP32 reais ou simuladas (dados fictícios), gere tokens e calibre sensores. Só você vê.'),
         el('button', { type: 'button', class: 'botao contorno', onclick: () => ir('#/placas') }, 'Abrir placas')) : null,
+
+      admin ? cartaoLocalCasa() : null,
 
       el('section', { class: 'card' },
         el('h2', { style: 'font-size:17px' }, 'Moradores'),

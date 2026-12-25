@@ -367,11 +367,11 @@ class Simulador:
         atraso = rr.randint(1, 14)
         if cai_longo:
             self._fora_ate = max(self._fora_ate, t + duracao)
+        extra = {'nebulosidade': neb, 'elevacao_sol': el, 'fator_et': fator, 'ghi': ghi,
+                 'temp': temp, 'ur': ur, 'umidade_solo_real': {s.nome: s.theta for s in self.solos}}
         if t < self._fora_ate or cai_curto:
-            return {'instante': t, 'quadro': None}
-        return {'instante': t, 'quadro': {'t': int(t) + atraso, 'v': v},
-                'extra': {'nebulosidade': neb, 'elevacao_sol': el, 'fator_et': fator,
-                          'umidade_solo_real': {s.nome: s.theta for s in self.solos}}}
+            return {'instante': t, 'quadro': None, 'extra': extra}
+        return {'instante': t, 'quadro': {'t': int(t) + atraso, 'v': v}, 'extra': extra}
 
     def ate(self, fim: float):
         """Gera todos os passos depois do último gerado até `fim` (inclusive)."""

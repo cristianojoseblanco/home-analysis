@@ -11,10 +11,10 @@ Cada projeto tem duas visões:
 | Pasta | O que tem |
 |---|---|
 | `app/` | O app Home Analysis (PWA, publicado no GitHub Pages) |
-| `firmware/` | Código MicroPython dos ESP32 — uma pasta por dispositivo; `comum/` tem Wi-Fi, envio ao Supabase e OTA |
+| `firmware/` | MicroPython dos ESP32: `comum/` (ciclo da placa, Wi-Fi, relógio, envio, fila e drivers) e uma pasta por placa (`plantas/`) |
 | `supabase/` | SQL das tabelas, regras de acesso (RLS) e funções, em ordem numerada |
 | `simulador/` | Simulador de dados **fictícios** da placa das plantas (física do Sol, clima e solo), roda no GitHub Actions |
-| `testes/` | Testes das contas da página de Ciência (`node --test testes/*.test.mjs`) |
+| `testes/` | Testes das contas da Ciência (`node --test testes/*.test.mjs`) e do firmware com hardware falso (`python3 -m unittest discover -s testes/firmware`) |
 | `analises/` | Notebooks e modelos físicos e estatísticos |
 | `docs/` | Roteiro, esquemas elétricos, fotos das montagens e telas do app (`docs/design/`) |
 
@@ -24,7 +24,7 @@ Cada projeto tem duas visões:
 |---|---|
 | Fora de casa (SOS, saídas e chegadas) | Em desenho |
 | Quarto da Evelyn (regras, não incomodar, ajuda) | Em desenho |
-| Cacto, babosa e erva-baleeira (umidade do solo, modelo de secagem, luz, ar) | Funcionando com dados fictícios · aguardando ESP32 |
+| Cacto, babosa e erva-baleeira (umidade do solo, secagem com previsão do tempo, luz, ar) | Funcionando com dados fictícios · firmware pronto · aguardando as peças |
 | Sismógrafo | Em breve |
 
 ## Regras do repositório

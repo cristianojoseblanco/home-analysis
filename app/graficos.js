@@ -10,6 +10,7 @@ let contador = 0;
 export const CORES = {
   solo: '#2F7D52', luz: '#D9A21B', temp: '#C2532B', umid: '#3B7DD8', press: '#5B3E96',
   modelo: '#1C1A20', limiar: '#C2532B', ficticio: '#B7791F', grade: '#EDE5DB', texto: '#6B6570',
+  tempo: '#1F7A8C', previsao: '#8CC3D3',
 };
 
 // "34%" (sem espaço, como no resto do app) e "24,6 °C" (com espaço).
@@ -121,7 +122,7 @@ export function chipOrigem(origem, { pequeno = false } = {}) {
 
 function legenda(itens) {
   return html('div', { class: 'grafico-legenda' }, itens.map((it) => html('span', { class: 'item' },
-    html('span', { class: `amostra${it.tracejada ? ' tracejada' : ''}${it.faixa ? ' faixa' : ''}${it.ponto ? ' ponto' : ''}`, style: `--cor:${it.cor}` }),
+    html('span', { class: `amostra${it.tracejada ? ' tracejada' : ''}${it.faixa ? ' faixa' : ''}${it.ponto ? ' ponto' : ''}${it.barra ? ' barra' : ''}${it.listrada ? ' listrada' : ''}`, style: `--cor:${it.cor}` }),
     it.nome,
     it.origem ? chipOrigem(it.origem, { pequeno: true }) : null)));
 }
@@ -337,6 +338,8 @@ export function barras(opcoes) {
   const {
     titulo = 'Gráfico', itens = [], faixa = null, linhasH = [], altura = 170, largura = 340, cor = CORES.luz,
     unidade = '', decimais = 0, valoresNoTopo = true, yMin, expandir = true, rotuloCada = 1,
+    divisao = null,          // { antesDe: índice, rotulo } — linha tracejada entre duas barras (ex.: "hoje")
+    itensLegenda = null,     // [{ nome, cor, origem, faixa: true }]
   } = opcoes;
   const id = ++contador;
   const W = largura, H = altura;
@@ -371,7 +374,7 @@ export function barras(opcoes) {
       const y0 = Y(Math.max(0, ymin)), y1 = Y(it.valor);
       const r = svg('rect', {
         x: x.toFixed(1), y: Math.min(y0, y1).toFixed(1), width: w.toFixed(1), height: Math.abs(y0 - y1).toFixed(1), rx: Math.min(3, w / 3),
-        fill: it.origem === 'simulado' ? `url(#listras-${id})` : cor, 'fill-opacity': it.incompleto ? 0.45 : 1,
+        fill: it.origem === 'simulado' ? `url(#listras-${id})` : (it.cor || cor), 'fill-opacity': it.incompleto ? 0.45 : 1,
         stroke: it.origem === 'simulado' ? cor : 'none', 'stroke-width': it.origem === 'simulado' ? 1 : 0,
       });
       r.append(svg('title', {}, it.dica || `${it.rotulo}: ${comUnidade(fmt(it.valor, decimais), unidade)}${it.origem === 'simulado' ? ' (fictício)' : ''}`));
@@ -386,6 +389,11 @@ export function barras(opcoes) {
     raiz.append(svg('line', { x1: m.e, x2: W - m.d, y1: Y(l.y), y2: Y(l.y), stroke: l.cor || CORES.limiar, 'stroke-dasharray': '6 4', 'stroke-width': 1.3 }));
     if (l.rotulo) raiz.append(svg('text', { ...HALO, x: W - m.d - 2, y: Y(l.y) - 4, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 600, fill: l.cor || CORES.limiar }, l.rotulo));
   }
+  if (divisao && divisao.antesDe > 0 && divisao.antesDe < itens.length) {
+    const xd = m.e + divisao.antesDe * larg;
+    raiz.append(svg('line', { x1: xd, x2: xd, y1: m.c - 6, y2: H - m.b, stroke: '#1C1A20', 'stroke-dasharray': '3 3', 'stroke-width': 1 }));
+    if (divisao.rotulo) raiz.append(svg('text', { ...HALO, x: xd + 3, y: m.c - 8, 'font-size': 10, 'font-weight': 600, fill: '#1C1A20' }, divisao.rotulo));
+  }
   const caixaGrafico = html('div', { class: 'grafico' });
   if (expandir) {
     caixaGrafico.append(html('button', {
@@ -394,5 +402,6 @@ export function barras(opcoes) {
     }, '⤢'));
   }
   caixaGrafico.append(raiz);
+  if (itensLegenda) caixaGrafico.append(legenda(itensLegenda));
   return caixaGrafico;
 }

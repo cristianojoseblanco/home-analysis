@@ -47,3 +47,11 @@ Regra do projeto: **dado fictício nunca se passa por real.**
 5. Quando existem as duas, a leitura real recente (últimos 7 dias) vale no
    lugar da fictícia, medida por medida. As contas da Ciência nunca misturam
    as duas origens num mesmo ajuste.
+
+## Localização da casa (012)
+
+`casas.latitude` e `casas.longitude`, com 2 casas decimais (cerca de 1 km),
+servem só para a previsão do tempo que entra na rega das plantas. Quem edita a
+casa (dono e administradores) define ou apaga em Perfil → Previsão do tempo;
+os moradores leem, como o resto da casa. O app manda essas coordenadas ao
+Open-Meteo para buscar a previsão, e nada mais.

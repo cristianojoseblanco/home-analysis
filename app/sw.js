@@ -1,8 +1,8 @@
 // Service worker simples: guarda os arquivos do app para abrir rápido.
 // Sempre tenta a rede primeiro (para pegar atualizações) e usa o cache
 // só se estiver sem internet. Dados do Supabase nunca são guardados aqui.
-const CACHE = 'home-analysis-v21';
-const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'plantas.js', 'graficos.js', 'ciencia.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'home-analysis-v22';
+const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'plantas.js', 'graficos.js', 'ciencia.js', 'previsao.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'img/sos.webp'];
 
 self.addEventListener('install', (e) => {

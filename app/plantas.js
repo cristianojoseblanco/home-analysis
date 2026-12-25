@@ -6,8 +6,9 @@
 import { grafico, barras, chipOrigem, fmt, comUnidade, CORES } from './graficos.js';
 import {
   dePontos, analisarSolo, secagemPorHora, luzDiaria, vpd, mareAtmosferica, qualidade, faixaDoModelo,
-  valorModelo, diaLocal, horaLocal, FATOR_PPFD_SOL, DRENAGEM_H,
+  valorModelo, diaLocal, horaLocal, FATOR_PPFD_SOL, DRENAGEM_H, preverComTempo, valorComTempo, demandaPorDia, mediana,
 } from './ciencia.js';
+import { previsaoHoraria, CREDITO } from './previsao.js';
 
 const MIN = 60000;
 const HORA = 60 * MIN;
@@ -53,6 +54,8 @@ const DECIMAIS = { umidade_solo: 0, temperatura: 1, umidade_ar: 0, pressao: 1, l
 const fmtDiaHora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtDia = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
 const fmtSemana = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' });
+const fmtDiaSemana = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short' });
+const nomeDia = (t) => fmtDiaSemana.format(t).replace('.', '');
 
 export function haQuanto(iso, agora = Date.now()) {
   if (!iso) return 'nunca';
@@ -294,6 +297,63 @@ function analisar(pontos, planta, chaveCache) {
   return analises.get(marca);
 }
 
+// ---------------------------------------------------------------------------
+// Previsão que considera o tempo: passado pelos sensores da placa, futuro pela
+// previsão do Open-Meteo. Só roda quando solo e ar vêm da mesma origem, para
+// nunca misturar dado fictício com dado real no mesmo ajuste.
+// ---------------------------------------------------------------------------
+const previsoesTempo = new Map();
+
+function localDaCasa(ctx) {
+  const c = ctx.casa ? ctx.casa() : null;
+  if (!c || c.latitude === null || c.latitude === undefined || c.longitude === null || c.longitude === undefined) return null;
+  const lat = Number(c.latitude), lon = Number(c.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
+async function comOTempo(ctx, planta, escolhidos, pSolo, an) {
+  const solo = escolhidos.umidade_solo, l = escolhidos.luz, t = escolhidos.temperatura, u = escolhidos.umidade_ar;
+  if (!an.atual || !an.atual.ajuste) return { motivo: 'sem-ajuste' };
+  if (!l || !t || !u) return { motivo: 'sem-ar' };
+  if ([l, t, u].some((s) => s.origem !== solo.origem)) return { motivo: 'origens' };
+  const local = localDaCasa(ctx);
+  if (!local) return { motivo: 'sem-local' };
+  let prev;
+  try {
+    prev = await previsaoHoraria(local.lat, local.lon);
+  } catch (e) {
+    return { motivo: 'sem-previsao', erro: e };
+  }
+  const [pL, pT, pU] = await Promise.all([serie(ctx, l.id, 30, 60), serie(ctx, t.id, 30, 60), serie(ctx, u.id, 30, 60)]);
+  const pr = escolhidos.pressao?.ultima?.valor;
+  const marca = `${solo.id}|${pSolo.length}|${pSolo[pSolo.length - 1]?.t}|${prev.buscadoEm}|${pL.length}`;
+  if (!previsoesTempo.has(marca)) {
+    previsoesTempo.set(marca, preverComTempo({
+      solo: pSolo, luz: pL, temp: pT, umid: pU, prev, limiar: planta.limiar, agora: Date.now(), analise: an,
+      pressaoKpa: Number.isFinite(pr) ? pr / 10 : 101.3, B: 200,
+    }));
+  }
+  const res = previsoesTempo.get(marca);
+  return res ? { res, prev, origemAr: solo.origem } : { motivo: 'sem-ajuste-tempo' };
+}
+
+// Uma frase sobre o tempo até a rega: dias de muita ou pouca secagem pela frente.
+function resumoDoTempo(res) {
+  const hoje = diaLocal(Date.now());
+  const dias = demandaPorDia(res.base);
+  const passados = dias.filter((d) => d.dia < hoje && d.horas >= 20 && d.fonte === 'sensores').slice(-7);
+  const ate = Number.isFinite(res.chegada) ? diaLocal(res.chegada) : null;
+  const futuros = dias.filter((d) => d.dia > hoje && d.fonte === 'previsao' && d.horas >= 20 && (!ate || d.dia <= ate));
+  if (passados.length < 3 || !futuros.length) return null;
+  const ref = mediana(passados.map((d) => d.mm));
+  const lista = (v) => v.slice(0, 3).map((d) => nomeDia(d.t)).join(', ');
+  const secos = futuros.filter((d) => d.mm >= 1.25 * ref), umidos = futuros.filter((d) => d.mm <= 0.75 * ref);
+  if (secos.length > umidos.length) return `Vêm dias de sol e ar seco (${lista(secos)}), que aceleram a secagem.`;
+  if (umidos.length > secos.length) return `Vêm dias nublados ou úmidos (${lista(umidos)}), que deixam a secagem mais lenta.`;
+  if (secos.length) return `Dias de sol (${lista(secos)}) e nublados (${lista(umidos)}) se compensam.`;
+  return 'O tempo dos próximos dias está parecido com o da última semana.';
+}
+
 async function visaoGeral(ctx, chave, planta, p, escolhidos) {
   const { el } = ctx;
   const solo = escolhidos.umidade_solo;
@@ -304,12 +364,32 @@ async function visaoGeral(ctx, chave, planta, p, escolhidos) {
   const an = analisar(pSolo, planta, `${solo.id}`);
   const valor = solo.ultima.valor;
   const est = estadoSolo(valor, planta);
+  const tempo = await comOTempo(ctx, planta, escolhidos, pSolo, an);
+  const comTempo = tempo.res && Number.isFinite(tempo.res.faltamH) ? tempo.res : null;
 
   let previsao;
   if (valor <= planta.limiar) {
     previsao = el('div', { class: 'previsao alerta' },
       el('strong', {}, 'Hora de regar'),
       el('span', {}, `O solo está em ${fmt(valor, 0)}%, abaixo de ${planta.limiar}%. Regue devagar até a água sair pelo furo do vaso.`));
+  } else if (comTempo) {
+    const f = comTempo.faltamH;
+    const [lo, hi] = comTempo.intervaloH || [NaN, NaN];
+    const quando = new Date(Date.now() + Math.max(0, f) * HORA);
+    const fRel = an.atual?.faltamH;
+    const difere = Number.isFinite(fRel) && Math.abs(fRel - f) >= Math.max(6, 0.1 * f);
+    const resumo = resumoDoTempo(comTempo);
+    previsao = el('div', { class: 'previsao' },
+      el('span', { class: 'mini' }, 'Próxima rega'),
+      el('strong', {}, f <= 6 ? 'A qualquer momento' : `Em cerca de ${textoDuracao(f)}`),
+      el('span', {}, f <= 6 ? `O solo está chegando a ${planta.limiar}%.`
+        : `Por volta de ${fmtSemana.format(quando)} · quando o solo chegar a ${planta.limiar}%`),
+      Number.isFinite(lo) && f > 6 ? el('span', { class: 'mini' }, Number.isFinite(hi)
+        ? `Entre ${textoDuracao(Math.max(0, lo))} e ${textoDuracao(hi)}. Já considera a previsão do tempo.`
+        : `Pelo menos ${textoDuracao(Math.max(0, lo))}. Já considera a previsão do tempo, mas ainda há poucos dados neste ciclo.`) : null,
+      resumo && f > 6 ? el('span', { class: 'mini' }, resumo) : null,
+      difere && f > 6 ? el('span', { class: 'mini' }, `Só pelo ritmo de secagem, sem olhar o tempo: ${textoDuracao(fRel)}.`) : null,
+      tempo.prev?.velha ? el('span', { class: 'mini' }, 'Previsão do tempo guardada de algumas horas atrás (sem internet agora).') : null);
   } else if (an.atual && Number.isFinite(an.atual.faltamH)) {
     const f = an.atual.faltamH;
     const [lo, hi] = an.atual.faltamIntervaloH || [NaN, NaN];
@@ -321,7 +401,9 @@ async function visaoGeral(ctx, chave, planta, p, escolhidos) {
         : `Por volta de ${fmtSemana.format(quando)} · quando o solo chegar a ${planta.limiar}%`),
       Number.isFinite(lo) && f > 6 ? el('span', { class: 'mini' }, Number.isFinite(hi)
         ? `Entre ${textoDuracao(Math.max(0, lo))} e ${textoDuracao(hi)}, pelo jeito que o solo vem secando. Dias nublados podem atrasar.`
-        : `Pelo menos ${textoDuracao(Math.max(0, lo))}. Com os dados que há até agora, pode demorar bem mais: a previsão fica mais firme a cada dia medido.`) : null);
+        : `Pelo menos ${textoDuracao(Math.max(0, lo))}. Com os dados que há até agora, pode demorar bem mais: a previsão fica mais firme a cada dia medido.`) : null,
+      tempo.motivo === 'sem-local' && (ctx.ehDono() || ctx.ehAdmin()) && f > 6
+        ? el('span', { class: 'mini' }, 'Para a previsão considerar o tempo, defina a localização da casa em Perfil → Previsão do tempo.') : null);
   } else if (an.atual && !Number.isFinite(an.atual.faltamH)) {
     previsao = el('div', { class: 'previsao' },
       el('span', { class: 'mini' }, 'Próxima rega'),
@@ -406,18 +488,21 @@ async function visaoCiencia(ctx, chave, planta, p, escolhidos) {
   const an = analisar(pSolo, planta, `${solo.id}`);
   const disp = dispositivoDe(p, solo);
   const blocos = [];
+  const tempo = await comOTempo(ctx, planta, escolhidos, pSolo, an);
 
   // 1. Curva de secagem e previsão
   if (an.atual) {
     const a = an.atual, aj = a.ajuste;
     const decorridoH = (Date.now() - a.inicio) / HORA;
     const altoH = Number.isFinite(a.faltamIntervaloH?.[1]) ? a.faltamIntervaloH[1] : a.faltamH * 1.6;
+    const tempoH = tempo.res && Number.isFinite(tempo.res.faltamH) ? tempo.res.faltamH : 0;
     const fimH = Math.min(
-      Number.isFinite(a.faltamH) ? decorridoH + Math.max(altoH, a.faltamH) + 12 : decorridoH + 72,
+      Number.isFinite(a.faltamH) ? decorridoH + Math.max(altoH, a.faltamH, tempoH) + 12 : decorridoH + Math.max(72, tempoH + 12),
       decorridoH + 21 * 24);
     const grade = [];
     for (let h = 0; h <= fimH; h += 2) grade.push(h);
     const curva = grade.map((h) => [a.inicio + h * HORA, valorModelo(aj, h)]);
+    const curvaTempo = tempo.res ? grade.map((h) => [a.inicio + h * HORA, valorComTempo(tempo.res.ajuste, tempo.res.linha, a.inicio + h * HORA)]) : null;
     const faixa = faixaDoModelo(a.bootstrap.amostras, grade).map(([h, lo, hi]) => [a.inicio + h * HORA, lo, hi]);
     const tauD = aj.tau / 24;
     blocos.push(cartao(ctx, 'Curva de secagem',
@@ -426,9 +511,10 @@ async function visaoCiencia(ctx, chave, planta, p, escolhidos) {
         titulo: 'Curva de secagem desde a última rega',
         series: [
           { nome: 'Medido (média de 30 min)', pontos: a.pontos.map((x) => [x.t, x.y]), cor: CORES.solo, origem: solo.origem, tipo: 'pontos', unidade: '%', decimais: 1 },
-          { nome: 'Modelo ajustado', pontos: curva, cor: CORES.modelo, espessura: 1.6, unidade: '%', decimais: 1 },
+          { nome: tempo.res ? 'Modelo só pelo relógio' : 'Modelo ajustado', pontos: curva, cor: CORES.modelo, espessura: 1.6, unidade: '%', decimais: 1 },
+          ...(curvaTempo ? [{ nome: 'Modelo com o tempo', pontos: curvaTempo, cor: CORES.tempo, espessura: 2, unidade: '%', decimais: 1 }] : []),
         ],
-        faixas: [{ nome: 'Faixa de 90% do modelo', pontos: faixa, cor: CORES.press }],
+        faixas: [{ nome: tempo.res ? 'Faixa de 90% (só relógio)' : 'Faixa de 90% do modelo', pontos: faixa, cor: CORES.press }],
         linhasH: [{ y: planta.limiar, rotulo: `limiar ${planta.limiar}%`, cor: CORES.limiar }],
         marcasV: [{ t: Date.now(), rotulo: 'agora', cor: '#1C1A20' }],
         unidade: '%', yMin: 0,
@@ -455,6 +541,7 @@ async function visaoCiencia(ctx, chave, planta, p, escolhidos) {
       el('div', { class: 'linha-lista' }, el('span', {}, 'τ pelo bootstrap (90%)'), el('strong', {}, boot.tau.p95 / 24 > 60 ? `${fmt(boot.tau.p05 / 24, 1)} a mais de 60 dias` : `${fmt(boot.tau.p05 / 24, 1)} a ${fmt(boot.tau.p95 / 24, 1)} dias`)),
       boot.nunca > 0.02 ? el('div', { class: 'linha-lista' }, el('span', {}, 'Reamostragens que nunca chegam ao limiar'), el('strong', {}, `${fmt(boot.nunca * 100, 0)}% (${Math.round(boot.nunca * boot.B)} de ${boot.B})`)) : null,
       explicacao(ctx, `Como foi feito: refiz o ajuste ${boot.B} vezes, cada vez com os resíduos sorteados em blocos de ${fmt(boot.blocoH, 0)} horas (bootstrap em blocos). Em blocos porque o erro de uma hora se parece com o da hora seguinte (o solo seca em degraus, de dia), e sortear um a um daria um intervalo otimista demais. O intervalo mede só a incerteza do ajuste: uma semana nublada, por exemplo, atrasa a secagem e o modelo não sabe o tempo que vai fazer.${!Number.isFinite(a.faltamIntervaloH?.[1]) ? ` Aqui a faixa ficou aberta: com ${fmt((Date.now() - a.inicio) / DIA, 1)} dias medidos${aj.rFixo ? '' : ' e nenhum ciclo anterior para dar o fundo do solo'}, curvas bem diferentes passam igualmente bem pelos pontos. Ela estreita a cada dia de medição.` : ''}`)));
+    blocos.push(cartaoTempo(ctx, planta, solo, tempo, an));
   } else {
     blocos.push(cartao(ctx, 'Curva de secagem',
       explicacao(ctx, an.aprendendo
@@ -581,6 +668,93 @@ async function visaoCiencia(ctx, chave, planta, p, escolhidos) {
   if (ctx.ehDono() && solo.calibracao) blocos.push(cartaoCalibracao(ctx, solo, disp));
 
   return el('div', { class: 'pilha' }, blocos);
+}
+
+// Cartão "Secagem e previsão do tempo" da aba Ciência.
+function cartaoTempo(ctx, planta, solo, tempo, an) {
+  const { el } = ctx;
+  const titulo = 'Secagem e previsão do tempo';
+  if (!tempo.res) {
+    const podeMexer = ctx.ehDono() || ctx.ehAdmin();
+    const textos = {
+      'sem-local': podeMexer
+        ? 'Para a previsão da rega considerar o tempo, defina a localização da casa em Perfil → Previsão do tempo.'
+        : 'Quando a localização da casa for definida, a previsão da rega passa a considerar o tempo.',
+      'sem-ar': 'Este cálculo precisa dos sensores de ar (luz, temperatura e umidade) na mesma placa do solo.',
+      origens: 'O solo e os sensores de ar vêm de origens diferentes (um real, outro fictício). Para não misturar as duas no mesmo modelo, este cálculo espera os dois serem da mesma origem.',
+      'sem-previsao': 'Não deu para buscar a previsão do tempo agora. Ela volta sozinha quando houver internet.',
+      'sem-ajuste': 'Ainda não há secagem suficiente neste ciclo.',
+      'sem-ajuste-tempo': 'Ainda não há secagem suficiente neste ciclo para ajustar o modelo com o tempo.',
+    };
+    return cartao(ctx, titulo, explicacao(ctx, textos[tempo.motivo] || 'Ainda não deu para calcular.'));
+  }
+  const r = tempo.res, aj = r.ajuste, cal = r.calibracao, base = r.base, c = base.calibracao || {};
+  const hoje = diaLocal(Date.now());
+  const dias = demandaPorDia(base);
+  const passados = dias.filter((d) => d.dia < hoje && d.horas >= 20).slice(-7);
+  const futuros = dias.filter((d) => d.dia >= hoje && d.fonte !== 'tipico').slice(0, 10);
+  const itens = [...passados, ...futuros].map((d) => {
+    const daPlaca = d.dia < hoje;
+    return {
+      rotulo: String(Number(d.dia.slice(8))),
+      valor: d.mm,
+      origem: daPlaca ? solo.origem : 'real',
+      cor: daPlaca ? undefined : CORES.previsao,
+      dica: `${fmtDia.format(d.t)}: ${fmt(d.mm, 1)} mm (${daPlaca ? 'medido pela placa' : 'previsão do tempo'}${daPlaca && solo.origem === 'simulado' ? ', fictício' : ''})`,
+    };
+  });
+  const f = r.faltamH, [lo, hi] = r.intervaloH || [NaN, NaN];
+  const fRel = an.atual?.faltamH;
+  const diferenca = (v, casas, un, maior, menor) => (Math.abs(v) < 0.5 * 10 ** -casas
+    ? 'igual à da região' : `${fmt(Math.abs(v), casas)}${un} ${v > 0 ? maior : menor} que a da região`);
+  return cartao(ctx, titulo,
+    el('p', { style: 'margin:0;font-size:15px' },
+      el('strong', {}, Number.isFinite(f)
+        ? (f <= 0 ? `Já deveria ter chegado a ${planta.limiar}%` : `Com a previsão do tempo: ${planta.limiar}% em ${textoDuracao(f)}`)
+        : `Com a previsão do tempo, o solo estaciona acima de ${planta.limiar}%`),
+      Number.isFinite(f) && f > 0 ? ` (por volta de ${quandoAproximado(Date.now() + f * HORA)})` : ''),
+    Number.isFinite(lo) ? el('div', { class: 'linha-lista' }, el('span', {}, 'Intervalo de 90%'),
+      el('strong', {}, Number.isFinite(hi) ? `${textoDuracao(Math.max(0, lo))} a ${textoDuracao(hi)}` : `${textoDuracao(Math.max(0, lo))} ou mais`)) : null,
+    Number.isFinite(fRel) ? el('div', { class: 'linha-lista' }, el('span', {}, 'Só pelo ritmo de secagem'), el('strong', {}, textoDuracao(fRel))) : null,
+    el('div', { class: 'linha-lista' }, el('span', {}, 'Erro médio com o tempo'), el('strong', {}, `${fmt(aj.desvio, 2)} pontos`)),
+    Number.isFinite(r.desvioRelogio) ? el('div', { class: 'linha-lista' }, el('span', {}, 'Erro médio só pelo relógio'), el('strong', {}, `${fmt(r.desvioRelogio, 2)} pontos`)) : null,
+    barras({
+      titulo: 'Demanda evaporativa por dia', itens, cor: CORES.tempo, unidade: 'mm/dia', decimais: 1,
+      divisao: passados.length && futuros.length ? { antesDe: passados.length, rotulo: 'hoje' } : null,
+      itensLegenda: [
+        { nome: 'Medida pela placa', cor: CORES.tempo, barra: true, listrada: solo.origem === 'simulado', origem: solo.origem },
+        { nome: 'Previsão do tempo', cor: CORES.previsao, barra: true, origem: 'real' },
+      ],
+      resumo: 'Demanda evaporativa por dia: últimos 7 dias medidos e próximos dias pela previsão do tempo.',
+    }),
+    explicacao(ctx, 'D é a demanda evaporativa: quanto de água o ar consegue tirar por hora, pela fórmula de Penman-Monteith da FAO, a partir da luz, da temperatura e da umidade do ar. É grande no meio de um dia de sol seco e quase zero à noite. Somada no tempo, vira S(t): um relógio que anda rápido nos dias quentes e de sol e quase para nos nublados.'),
+    equacao(ctx,
+      el('div', { class: 'equacao-linha' }, 'dθ/dt = −(k', el('sub', {}, '0'), ' + k', el('sub', {}, '1'), ' · D', el('sup', {}, 'β'), ') · (θ − θ', el('sub', {}, 'r'), ')'),
+      el('div', { class: 'equacao-linha' }, 'θ(t) = θ', el('sub', {}, 'r'), ' + A · e', el('sup', {}, '−k₀·t − k₁·S(t)')),
+      el('div', { class: 'equacao-linha' }, 'S(t) = ∫ D', el('sup', {}, 'β'), ' dt'),
+      el('div', { class: 'equacao-valores' },
+        el('span', {}, 'θ', el('sub', {}, 'r'), ` = ${fmt(aj.r, 1)}%`, el('small', {}, cal.fonte === 'ciclos'
+          ? ` (fundo do solo, ${cal.ciclos === 1 ? 'pelo ciclo anterior' : `pelos ${cal.ciclos} ciclos anteriores`})`
+          : cal.fonte === 'atual' ? ' (pelo ciclo atual)' : ' (do modelo do relógio)')),
+        el('span', {}, `β = ${fmt(cal.beta, 2)}`, el('small', {}, cal.porBeta.length > 1 ? ' (o que melhor explica os ciclos anteriores, entre 0,5, 0,75 e 1)' : '')),
+        el('span', {}, `k₀ = ${fmt(aj.k0, 3)} por dia`, el('small', {}, ' · parte fixa')),
+        el('span', {}, `k₁ = ${fmt(aj.k1, 3)} por mm${cal.beta !== 1 ? ' (elevado a β)' : ''}`, el('small', {}, ' · parte que segue o tempo')),
+        el('span', {}, `O tempo explica ${fmt(aj.parteDoTempo * 100, 0)}% da secagem deste ciclo`, el('small', {}, ` (a parte fixa, ${fmt((1 - aj.parteDoTempo) * 100, 0)}%)`)))),
+    explicacao(ctx, `A parte fixa (k₀) é o que sai mesmo à noite e em dia nublado: a planta bebendo e a terra respirando. A parte do tempo (k₁) cresce com sol, calor e ar seco.${cal.beta < 1 ? ` β = ${fmt(cal.beta, 2)} quer dizer que, com sol muito forte, a secagem não cresce na mesma proporção: a superfície seca e a planta fecha os poros.` : ''}`),
+    el('p', { style: 'margin:0;font-size:14px;line-height:1.5' },
+      c.fator
+        ? ['Chega ao sensor ', el('strong', {}, `${fmt(c.fator * 100, 0)}% da radiação global`),
+          ` (${fmt(c.localWh / 1000, 1)} de ${fmt(c.globalWh / 1000, 1)} kWh/m² em ${c.dias} ${c.dias === 1 ? 'dia' : 'dias'}). `]
+        : 'Ainda sem horas de sol suficientes para comparar a luz; uso metade da radiação global. ',
+      'Temperatura no vaso: ', el('strong', {}, diferenca(c.ajusteT || 0, 1, ' °C', 'maior', 'menor')), '. Umidade: ',
+      el('strong', {}, diferenca(c.ajusteUR || 0, 0, ' pontos', 'maior', 'menor')), '.'),
+    explicacao(ctx, 'A previsão é para a região inteira; a varanda tem sombra e o vaso fica perto da parede. Por isso ela é corrigida comparando, hora a hora, com o que a placa mediu nos últimos 7 dias.'),
+    el('div', { class: 'linha-lista' }, el('span', {}, 'Até agora'), el('strong', {}, 'sensores da placa ', chipOrigem(solo.origem, { pequeno: true }))),
+    el('div', { class: 'linha-lista' }, el('span', {}, `Próximos ${Math.max(1, Math.round((base.previsaoAte - Date.now()) / DIA))} dias`), el('strong', {}, 'previsão do tempo ', chipOrigem('real', { pequeno: true }))),
+    el('div', { class: 'linha-lista' }, el('span', {}, 'Depois disso'), el('strong', {}, 'dia típico da última semana')),
+    explicacao(ctx, `O intervalo junta duas incertezas: a do ajuste (resíduos sorteados em blocos de 12 horas, ${r.B} vezes) e a da previsão do tempo, que cresce com os dias (10% no primeiro dia, mais 4% a cada dia, e 35% depois do fim da previsão). Testado no simulador: prevendo até 7 dias antes, o erro médio caiu de 6 a 24 horas (só pelo ritmo de secagem) para 1 a 5 horas (com o tempo).`),
+    el('span', { class: 'mini' }, 'Previsão do tempo: ', el('a', { href: CREDITO.url, target: '_blank', rel: 'noopener' }, CREDITO.nome), ` (${CREDITO.licenca}).`,
+      tempo.prev?.velha ? ' Guardada de algumas horas atrás (sem internet agora).' : ''));
 }
 
 function cartaoCalibracao(ctx, solo, disp) {
