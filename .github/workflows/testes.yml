@@ -1,4 +1,4 @@
-# Testes automáticos: modelo do simulador (Python) e contas da ciência do app (JavaScript).
+# Testes automáticos: simulador (Python), contas da ciência do app (JavaScript) e firmware das placas.
 name: Testes
 
 on:
@@ -22,3 +22,11 @@ jobs:
         run: python3 -m unittest discover -s simulador -v
       - name: Ciência do app (JavaScript)
         run: node --test testes/*.test.mjs
+      - name: Firmware das placas (Python, hardware falso)
+        run: python3 -m unittest discover -s testes/firmware -v
+      - name: Firmware compila no MicroPython
+        run: |
+          pip install --quiet mpy-cross
+          for f in firmware/comum/*.py firmware/plantas/*.py; do
+            python3 -m mpy_cross -o /tmp/teste.mpy "$f"
+          done
