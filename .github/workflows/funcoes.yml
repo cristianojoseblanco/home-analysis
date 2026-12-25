@@ -59,4 +59,5 @@ jobs:
           # o projeto sai do endereço público em app/config.js
           PROJETO=$(grep -oE 'https://[a-z0-9]+\.supabase\.co' app/config.js | head -1 | sed -E 's#https://([a-z0-9]+)\.supabase\.co#\1#')
           echo "Projeto: $PROJETO"
-          supabase functions deploy notificar --project-ref "$PROJETO" --no-verify-jwt --use-api
+          # --yes: no GitHub não há quem confirme na tela (o CLI novo pede confirmação)
+          supabase functions deploy notificar --remote="$PROJETO" --no-verify-jwt --use-api --yes
