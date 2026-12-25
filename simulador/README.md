@@ -33,7 +33,7 @@ sem dado). Assim o app aprende a lidar com dados imperfeitos.
 
 A mesma semente gera sempre o mesmo valor para o mesmo instante. A simulação
 começa em 01/10/2026 e anda de 10 em 10 minutos até agora. Por isso dá para
-rodar a cada 15 minutos reenviando as últimas 3 horas: o banco ignora as
+rodar a cada 15 minutos reenviando as últimas 6 horas: o banco ignora as
 leituras que já tem (chave sensor + instante).
 
 ## Proteções

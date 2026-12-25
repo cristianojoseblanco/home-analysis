@@ -1,6 +1,6 @@
 # Simulador de dados FICTÍCIOS da placa das plantas.
-# Roda a cada 15 minutos e reenvia as últimas 3 horas (o banco ignora o que
-# já tem). Para preencher o histórico, rode à mão em Actions → "Simulador
+# Roda a cada 15 minutos e reenvia as últimas 6 horas (o banco ignora o que
+# já tem): se o GitHub atrasar ou pular algumas execuções, não fica buraco. Para preencher o histórico, rode à mão em Actions → "Simulador
 # (dados fictícios)" → Run workflow, com o número de dias.
 #
 # Precisa do segredo SIMULADOR_TOKEN (Settings → Secrets and variables →
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       dias:
-        description: 'Preencher quantos dias para trás (0 = só as últimas 3 horas; máximo 60)'
+        description: 'Preencher quantos dias para trás (0 = só as últimas 6 horas; máximo 60)'
         required: false
         default: '0'
 
@@ -39,5 +39,5 @@ jobs:
           if [ "$DIAS" != "0" ]; then
             python3 simulador/simulador.py --enviar --dias "$DIAS"
           else
-            python3 simulador/simulador.py --enviar --horas 3
+            python3 simulador/simulador.py --enviar --horas 6
           fi
