@@ -4,7 +4,8 @@
 // Vigia e Internet (vigia.js), modo ao vivo das placas (aovivo.js), Mapa do
 // Wi-Fi (wifi.js), Ar do quarto (ar.js), as abas Relatório (relatorio.js, com
 // os destaques de resumo.js) e Alertas (alertas.js) e o Perfil (com os avisos,
-// avisos.js, e o uso do plano, plano.js).
+// avisos.js, e o uso do plano, plano.js). O Início tem os projetos fixados de
+// cada pessoa e o modo fácil (facil.js); o SOS tem a saída sem internet (sos.js).
 // Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -19,6 +20,11 @@ import { telaWifi } from './wifi.js';
 import { telaAr } from './ar.js';
 import { telaRelatorio } from './relatorio.js';
 import { telaAlertas } from './alertas.js';
+import { blocoFacil } from './facil.js';
+import {
+  janelaSemInternet, ehErroDeRede, guardarContatos, esquecerContatos, temContatosGuardados, guardarNome,
+  guardarPendente, lerPendente, limparPendente, normalizarTelefone, formatarTelefone, EMERGENCIAS,
+} from './sos.js';
 import { cartaoPlano } from './plano.js';
 
 // ---------------------------------------------------------------------
@@ -209,13 +215,19 @@ const S = {
   editando: false,
   canal: null,
   abaPlanta: 'geral', // 'geral' | 'ciencia' na página das plantas
+  prefInicio: null,   // { fixados: [chaves], modo_facil } desta pessoa nesta casa
+  temPrefInicio: false, // o banco já tem o SQL 016
+  verCompleto: false, // no modo fácil, pediu para ver todos os projetos (só nesta visita)
+  verTodos: (() => { try { return localStorage.getItem('ha.inicio.todos') === '1'; } catch { return false; } })(),
+  contextoFalhou: false,
+  naTelaSemInternet: false,
 };
 
 // Lança erro legível se o Supabase recusar.
 function ok({ data, error }) {
   if (error) {
     const m = error.message || 'Algo deu errado.';
-    toast(m.includes('row-level security') ? 'Você não tem permissão para isso.' : m);
+    toast(ehErroDeRede(error) ? 'Sem internet agora.' : m.includes('row-level security') ? 'Você não tem permissão para isso.' : m);
     throw error;
   }
   return data;
@@ -235,6 +247,8 @@ const ctx = {
   casa: () => vinculoAtual()?.casas || null,
   cabecalho: (...a) => cabecalho(...a), nav: (...a) => nav(...a),
   render: () => render(), atualizarNaoLidos: (forcar) => atualizarNaoLidos(forcar),
+  botaoSos: () => botaoSos(), registrarDeslocamento: (t) => registrarDeslocamento(t),
+  salvarInicio: (campos, msg) => salvarInicio(campos, msg),
   copiar: async (t) => {
     try { await navigator.clipboard.writeText(t); toast('Copiado.'); }
     catch { toast('Não deu para copiar sozinho: toque e segure no texto para copiar.'); }
@@ -309,6 +323,39 @@ async function carregarProjetos() {
     if (falta) sb.rpc('configurar_projetos', { p_casa: S.casaId, p_itens: CONFIG_PROJETOS }).then(() => {}, () => {});
   }
   S.projetos = Object.fromEntries((data || []).map((p) => [p.chave, p]));
+  await carregarInicio();
+  atualizarContatosSos();
+}
+
+// Projetos fixados e modo fácil desta pessoa nesta casa (sem o SQL 016: o Início de antes).
+async function carregarInicio() {
+  S.prefInicio = null;
+  S.temPrefInicio = false;
+  S.verCompleto = false;
+  if (!S.casaId) return;
+  const { data, error } = await sb.from('preferencias_inicio').select('fixados, modo_facil').eq('casa_id', S.casaId).maybeSingle();
+  if (error) return;
+  S.temPrefInicio = true;
+  S.prefInicio = data || { fixados: [], modo_facil: false };
+}
+
+async function salvarInicio(campos, mensagem) {
+  try {
+    ok(await sb.from('preferencias_inicio').upsert({ user_id: uid(), casa_id: S.casaId, ...campos, atualizado_em: new Date().toISOString() }));
+    S.prefInicio = { ...(S.prefInicio || { fixados: [], modo_facil: false }), ...campos };
+    if ('modo_facil' in campos) S.verCompleto = false;
+    if (mensagem) toast(mensagem);
+    render();
+  } catch (e) { console.error(e); }
+}
+
+// Guarda no aparelho para quem ligar ou mandar SMS se o SOS não sair (funciona sem internet).
+function atualizarContatosSos() {
+  if (!S.casaId || !S.projetos?.fora) return;
+  guardarNome(S.perfil?.nome || '');
+  sb.rpc('contatos_sos', { p_casa: S.casaId }).then(({ data, error }) => {
+    if (!error) guardarContatos(S.casaId, vinculoAtual()?.casas?.nome, data || []);
+  }, () => {});
 }
 
 async function trocarCasa(id) {
@@ -360,10 +407,11 @@ let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
   let tela;
+  S.naTelaSemInternet = false;
   try {
     if (!configurado) tela = telaConfig();
-    else if (!S.sessao) tela = telaLogin();
-    else if (!S.vinculos.length) tela = telaSemCasa();
+    else if (!S.sessao) tela = !navigator.onLine && temSessaoGuardada() ? telaSemInternet() : telaLogin();
+    else if (!S.vinculos.length) tela = S.contextoFalhou || !navigator.onLine ? telaSemInternet() : telaSemCasa();
     else {
       const rota = location.hash || '#/inicio';
       const telas = {
@@ -384,7 +432,7 @@ async function render() {
     }
   } catch (e) {
     console.error(e);
-    tela = el('div', { class: 'carregando' }, 'Não deu para carregar agora. ',
+    tela = ehErroDeRede(e) ? telaSemInternet() : el('div', { class: 'carregando' }, 'Não deu para carregar agora. ',
       el('button', { class: 'link', onclick: () => render() }, 'Tentar de novo'));
   }
   if (seq !== renderSeq) return; // uma tela mais nova já foi pedida
@@ -544,6 +592,7 @@ async function telaInicio() {
     sb.rpc('resumo_plantas', { p_casa: S.casaId }).then((r) => (r.error ? {} : r.data || {})),  // sem o SQL 011, sem selo
   ]);
   const encHoje = encPendentes.filter((e) => statusEncomenda(e).chave === 'hoje').length;
+  const pendente = cartaoSosPendente(sosAbertos);
 
   const seletor = el('select', { class: 'seletor-casa', 'aria-label': 'Casa', onchange: (e) => trocarCasa(e.target.value) },
     S.vinculos.map((v) => el('option', { value: v.casa_id, selected: v.casa_id === S.casaId }, v.casas?.nome || 'Casa')));
@@ -589,19 +638,48 @@ async function telaInicio() {
           : estado === 'em_breve' ? (p.status || 'Em breve') : ESTADOS[estado];
       return { ...p, nome: p.chave === 'quarto' ? (comodos[0]?.nome || p.nome) : p.nome, estado, status, origem: solo?.origem };
     });
+  // fixados em cima; os outros ficam guardados embaixo
+  const fixados = new Set(S.prefInicio?.fixados || []);
+  const meus = projetos.filter((p) => fixados.has(p.chave));
+  const outros = meus.length ? projetos.filter((p) => !fixados.has(p.chave)) : projetos;
   const tipos = ['Todos', 'Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência'];
   const estados = [['todos', 'Todos'], ['ativo', 'Ativos'], ['implementando', 'Implementando'], ['em_breve', 'Em breve'], ['parado', 'Parados']]
-    .filter(([v]) => v === 'todos' || projetos.some((p) => p.estado === v) || S.filtroEstado === v);
-  const visiveis = projetos.filter((p) => (S.filtro === 'Todos' || p.tipo === S.filtro)
+    .filter(([v]) => v === 'todos' || outros.some((p) => p.estado === v) || S.filtroEstado === v);
+  const visiveis = outros.filter((p) => (S.filtro === 'Todos' || p.tipo === S.filtro)
     && (S.filtroEstado === 'todos' || p.estado === S.filtroEstado));
-  const contagem = (e) => projetos.filter((p) => p.estado === e).length;
+  const contagem = (e) => outros.filter((p) => p.estado === e).length;
+  const topo = el('section', { class: 'topo-escuro' },
+    el('div', { class: 'topo-linha' },
+      el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, el('span', { class: 'rotulo-claro' }, 'Casa'), seletor),
+      el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/alertas') }, icone('sino', { tam: 20 }), contador())));
+
+  // modo fácil: só os botões grandes
+  if (S.prefInicio?.modo_facil && !S.verCompleto) {
+    return el('div', { class: 'tela' }, topo, status, pendente,
+      el('div', { class: 'conteudo facil' }, ...blocoFacil(ctx, { comodo: comodos[0], encPendentes, banhoAtual })),
+      nav('#/inicio'));
+  }
+
+  const verTodos = !meus.length || (S.verTodos && outros.length > 0);
+  const botaoFixar = (rotulo) => (S.temPrefInicio
+    ? el('button', { type: 'button', class: 'link', style: 'min-height:32px', onclick: () => janelaFixar(projetos) }, rotulo) : null);
+  const contagemTexto = [`${contagem('ativo')} ativos`, contagem('implementando') ? `${contagem('implementando')} implementando` : null, contagem('em_breve') ? `${contagem('em_breve')} em breve` : null, contagem('parado') ? `${contagem('parado')} parado${contagem('parado') > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
 
   return el('div', { class: 'tela' },
-    el('section', { class: 'topo-escuro' },
-      el('div', { class: 'topo-linha' },
-        el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, el('span', { class: 'rotulo-claro' }, 'Casa'), seletor),
-        el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/alertas') }, icone('sino', { tam: 20 }), contador()))),
+    topo,
     status,
+    pendente,
+    S.prefInicio?.modo_facil ? el('button', { type: 'button', class: 'link', style: 'margin:12px 20px 0;align-self:flex-start', onclick: () => { S.verCompleto = false; render(); } }, '← Voltar ao modo fácil') : null,
+    meus.length ? [
+      el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' }, el('h2', {}, 'Fixados'), botaoFixar('Editar')),
+      el('div', { class: 'grade-projetos' }, meus.map(cartaoProjeto)),
+      outros.length ? el('button', { type: 'button', class: 'botao-todos', 'aria-expanded': String(verTodos), onclick: () => {
+        S.verTodos = !S.verTodos;
+        try { localStorage.setItem('ha.inicio.todos', S.verTodos ? '1' : '0'); } catch { /* sem armazenamento */ }
+        render();
+      } }, el('span', {}, verTodos ? 'Esconder os outros projetos' : `Ver os outros projetos (${outros.length})`), icone('seta', { tam: 18 })) : null,
+    ] : null,
+    verTodos ? [
     el('div', { class: 'filtros' },
       el('label', { class: 'filtro' },
         el('span', { class: 'oculto' }, 'Tipo de projeto'),
@@ -611,30 +689,105 @@ async function telaInicio() {
         el('span', { class: 'oculto' }, 'Status do projeto'),
         el('select', { onchange: (e) => { S.filtroEstado = e.target.value; render(); } },
           estados.map(([v, r]) => el('option', { value: v, selected: S.filtroEstado === v }, v === 'todos' ? 'Todos os status' : r))))),
-    el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px' },
-      el('h2', {}, 'Projetos'),
-      el('span', { class: 'mini', style: 'text-align:right;max-width:58%' }, [`${contagem('ativo')} ativos`, contagem('implementando') ? `${contagem('implementando')} implementando` : null, contagem('em_breve') ? `${contagem('em_breve')} em breve` : null, contagem('parado') ? `${contagem('parado')} parado${contagem('parado') > 1 ? 's' : ''}` : null].filter(Boolean).join(' · '))),
+    el('div', { class: 'secao-titulo', style: 'padding:20px 20px 12px;gap:10px' },
+      el('div', { style: 'display:flex;flex-direction:column;gap:2px' },
+        el('h2', {}, meus.length ? 'Outros projetos' : 'Projetos'),
+        meus.length ? null : botaoFixar('Fixar os que você usa')),
+      el('span', { class: 'mini', style: 'text-align:right;max-width:58%' }, contagemTexto)),
     el('div', { class: 'grade-projetos' },
       visiveis.length ? null : el('p', { class: 'texto-suave', style: 'grid-column:1/-1;margin:0' }, 'Nenhum projeto com esses filtros.'),
-      visiveis.map((p) => {
-        // o dono abre qualquer card com tela, até "em breve" (para ver em construção)
-        const ativo = Boolean(p.rota) && (p.estado === 'ativo' || p.estado === 'implementando' || ehDono());
-        const filhos = [
-          el('div', { class: 'imagem' },
-            el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' }),
-            p.origem ? el('span', { class: 'selo-card' }, chipOrigem(p.origem)) : null),
-          el('span', { class: 'nome' }, p.nome),
-          el('span', { class: 'tipo' }, p.tipo),
-          el('div', { class: 'rodape' },
-            el('span', { class: `pilula${ativo ? '' : ' desligada'}` },
-              el('span', {}, p.status),
-              ativo ? icone('seta', { cor: '#fff', tam: 18 }) : null)),
-        ];
-        return ativo
-          ? el('button', { type: 'button', class: 'card-projeto', onclick: () => { if (PLANTAS[p.chave]) S.abaPlanta = 'geral'; ir(p.rota); } }, filhos)
-          : el('div', { class: 'card-projeto desligado' }, filhos);
-      })),
+      visiveis.map(cartaoProjeto)),
+    ] : null,
     nav('#/inicio'));
+}
+
+function cartaoProjeto(p) {
+  // o dono abre qualquer card com tela, até "em breve" (para ver em construção)
+  const ativo = Boolean(p.rota) && (p.estado === 'ativo' || p.estado === 'implementando' || ehDono());
+  const filhos = [
+    el('div', { class: 'imagem' },
+      el('img', { src: `img/${p.img}.webp`, alt: '', loading: 'lazy', width: '480', height: '480', style: 'width:100%;height:100%;object-fit:contain' }),
+      p.origem ? el('span', { class: 'selo-card' }, chipOrigem(p.origem)) : null),
+    el('span', { class: 'nome' }, p.nome),
+    el('span', { class: 'tipo' }, p.tipo),
+    el('div', { class: 'rodape' },
+      el('span', { class: `pilula${ativo ? '' : ' desligada'}` },
+        el('span', {}, p.status),
+        ativo ? icone('seta', { cor: '#fff', tam: 18 }) : null)),
+  ];
+  return ativo
+    ? el('button', { type: 'button', class: 'card-projeto', onclick: () => { if (PLANTAS[p.chave]) S.abaPlanta = 'geral'; ir(p.rota); } }, filhos)
+    : el('div', { class: 'card-projeto desligado' }, filhos);
+}
+
+// O celular da pessoa, para os outros da casa ligarem ou mandarem SMS quando o SOS não sair.
+function cartaoTelefone(atual) {
+  const entrada = el('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', maxlength: '20',
+    placeholder: '(11) 91234-5678', value: atual ? formatarTelefone(atual) : '' });
+  return el('form', { class: 'card', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = normalizarTelefone(entrada.value);
+    if (!n) { toast('Confira o número: DDD e celular, como (11) 91234-5678.'); return; }
+    try {
+      ok(await sb.from('telefones').upsert({ user_id: uid(), telefone: n, atualizado_em: new Date().toISOString() }));
+      toast('Celular salvo.');
+      render();
+    } catch (err) { console.error(err); }
+  } },
+    el('h2', { style: 'font-size:17px' }, 'Seu celular para o SOS sem internet'),
+    el('span', { class: 'mini' }, 'Se alguém da casa pedir SOS sem internet, o app oferece ligar ou mandar SMS para você. Seu número aparece só para quem mora com você e vê o Fora de casa, e fica guardado no celular dessas pessoas.'),
+    el('label', { class: 'campo' }, el('span', {}, 'Celular com DDD'), entrada),
+    el('div', { class: atual ? 'duas-colunas' : '' },
+      el('button', { class: 'botao contorno', type: 'submit' }, atual ? 'Salvar' : 'Cadastrar'),
+      atual ? el('button', { type: 'button', class: 'botao contorno perigo', onclick: async () => {
+        try {
+          ok(await sb.from('telefones').delete().eq('user_id', uid()));
+          toast('Número tirado. Sai dos outros celulares quando eles abrirem o app.');
+          render();
+        } catch (err) { console.error(err); }
+      } }, 'Tirar') : null));
+}
+
+// Escolher os projetos fixados no Início (entre os que a pessoa vê).
+function janelaFixar(projetos) {
+  const marcados = new Set(S.prefInicio?.fixados || []);
+  const grupos = ['Segurança', 'Bem-estar', 'Casa', 'Plantas', 'Ciência']
+    .map((t) => [t, projetos.filter((p) => p.tipo === t)]).filter(([, l]) => l.length);
+  const fechar = () => fundo.remove();
+  const fundo = el('div', { class: 'janela-fundo', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Fixar projetos no Início',
+    onclick: (e) => { if (e.target === fundo) fechar(); } },
+    el('div', { class: 'janela' },
+      el('h2', { style: 'font-size:18px' }, 'Fixar no Início'),
+      el('span', { class: 'mini' }, 'Os fixados ficam em cima; os outros ficam guardados embaixo, em "Outros projetos". Vale só para você, nesta casa.'),
+      grupos.map(([t, lista]) => [
+        el('h3', { class: 'subtitulo' }, t),
+        el('div', { class: 'lista escolhas' }, lista.map((p) => el('label', { class: 'linha-escolha' },
+          el('input', { type: 'checkbox', checked: marcados.has(p.chave), onchange: (e) => {
+            if (e.target.checked) marcados.add(p.chave); else marcados.delete(p.chave);
+          } }),
+          el('span', {}, p.nome)))),
+      ]),
+      el('div', { class: 'botoes-janela' },
+        el('button', { type: 'button', class: 'botao contorno', onclick: fechar }, 'Cancelar'),
+        el('button', { type: 'button', class: 'botao', onclick: () => {
+          fechar();
+          salvarInicio({ fixados: projetos.filter((p) => marcados.has(p.chave)).map((p) => p.chave) },
+            marcados.size ? 'Início atualizado.' : 'Nada fixado: o Início volta a mostrar tudo.');
+        } }, 'Salvar'))));
+  document.body.append(fundo);
+}
+
+// Pedido de SOS que não saiu por falta de internet: pergunta se ainda precisa.
+function cartaoSosPendente(sosAbertos) {
+  const p = lerPendente();
+  if (!p || (p.casa && p.casa !== S.casaId)) return null;
+  if (sosAbertos.some((s) => s.user_id === uid())) { limparPendente(); return null; }  // acabou saindo
+  return el('section', { class: 'card pendente-sos', role: 'alert' },
+    el('strong', {}, `Você tentou pedir ajuda às ${hora(new Date(p.quando).toISOString())}, sem internet.`),
+    el('span', { class: 'texto-suave' }, 'A internet voltou. Ainda precisa de ajuda?'),
+    el('div', { class: 'duas-colunas' },
+      el('button', { type: 'button', class: 'botao vermelho', onclick: () => dispararSos().catch(() => {}) }, 'Registrar o SOS'),
+      el('button', { type: 'button', class: 'botao contorno', onclick: () => { limparPendente(); render(); } }, 'Já estou bem')));
 }
 
 // ---------------------------------------------------------------------
@@ -658,18 +811,79 @@ function posicaoAtual() {
   });
 }
 
+const comPrazo = (promessa, ms) => Promise.race([promessa,
+  new Promise((_, falha) => { setTimeout(() => falha(new Error('tempo esgotado')), ms); })]);
+
+// Abre a ligação e o SMS para quem receberia o SOS, e lembra de perguntar
+// quando a internet voltar.
+function abrirSemInternet(posicao, motivo) {
+  const casaId = S.casaId || localStorage.getItem('ha_casa');
+  guardarPendente({ casa: casaId, quando: Date.now() });
+  return janelaSemInternet(ctx, { casaId, posicao, motivo });
+}
+
 async function dispararSos() {
   navigator.vibrate?.(200);
+  const posicao = posicaoAtual();
+  if (!navigator.onLine || !S.sessao || !S.casaId) { abrirSemInternet(posicao, 'offline'); return; }
   toast('Enviando SOS…');
-  const c = await posicaoAtual();
-  ok(await sb.from('pedidos_sos').insert({
+  const c = await posicao;
+  const envio = Promise.resolve(sb.from('pedidos_sos').insert({
     casa_id: S.casaId,
     latitude: c ? c.latitude : null,
     longitude: c ? c.longitude : null,
     precisao_m: c ? Math.round(c.accuracy) : null,
   }));
+  try {
+    const r = await comPrazo(envio, 12000);
+    if (r.error) throw r.error;
+  } catch (e) {
+    console.error(e);
+    const janela = abrirSemInternet(Promise.resolve(c), ehErroDeRede(e) ? 'offline' : 'falhou');
+    // se o envio terminar depois do prazo e der certo, avisa
+    envio.then((r) => { if (!r.error) { limparPendente(); janela.saiu(); toast('O SOS saiu pelo app.'); } }, () => {});
+    return;
+  }
+  limparPendente();
   toast(c ? 'SOS enviado com sua localização.' : 'SOS enviado (sem localização: permissão negada ou indisponível).');
   render();
+}
+
+const temSessaoGuardada = () => {
+  try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; }
+};
+
+// Sem internet: o SOS continua (ligação e SMS) e os números de emergência.
+function telaSemInternet() {
+  S.naTelaSemInternet = true;
+  const podeSos = Boolean(S.projetos?.fora) || temContatosGuardados();
+  return el('div', { class: 'tela sem-nav' },
+    el('header', { class: 'cabecalho' }, el('span'), el('h1', {}, 'Sem internet'), el('span')),
+    el('div', { class: 'conteudo' },
+      el('p', { class: 'texto-suave', style: 'margin:0' }, 'Sem internet o app não mostra a casa. Quando ela voltar, esta tela se atualiza sozinha.'),
+      podeSos ? el('section', { class: 'card-sos' },
+        botaoSos(),
+        el('span', { class: 'sora', style: 'font-size:15px;font-weight:600;margin-top:6px' }, 'Segure 3 s para pedir ajuda'),
+        el('span', { style: 'font-size:12px;color:var(--suave-claro);text-align:center;max-width:280px;line-height:1.45' },
+          'Sem internet, abre a ligação e o SMS para quem mora com você.')) : null,
+      el('section', { class: 'card' },
+        el('h2', { style: 'font-size:17px' }, 'Emergência'),
+        el('div', { class: 'emergencias' }, EMERGENCIAS.map(([n, quem]) => el('a', { class: 'botao-emergencia', href: `tel:${n}` },
+          el('strong', {}, n), el('span', {}, quem))))),
+      el('button', { type: 'button', class: 'botao contorno', onclick: () => voltouInternet() }, 'Tentar de novo')));
+}
+
+async function voltouInternet() {
+  if (S.naTelaSemInternet || S.contextoFalhou || !S.sessao) {
+    try {
+      if (!S.sessao) S.sessao = (await sb.auth.getSession()).data.session;
+      await carregarContexto();
+      S.contextoFalhou = false;
+    } catch (e) { console.error(e); }
+    render();
+  } else if (lerPendente() && ['', '#/inicio'].includes(location.hash)) {
+    render();
+  }
 }
 
 function botaoSos() {
@@ -758,7 +972,7 @@ async function telaFora() {
         botaoSos(),
         el('span', { class: 'sora', style: 'font-size:15px;font-weight:600;margin-top:6px' }, 'Segure 3 s para pedir ajuda'),
         el('span', { style: 'font-size:12px;color:var(--suave-claro);text-align:center;max-width:280px;line-height:1.45' },
-          `Envia sua localização atual uma única vez para os moradores. Ela é apagada ${DIAS_LIMPEZA_SOS} dias depois de resolvido. Não substitui o 190.`),
+          `Envia sua localização atual uma única vez para os moradores. Ela é apagada ${DIAS_LIMPEZA_SOS} dias depois de resolvido. Sem internet, abre ligação e SMS. Não substitui o 190.`),
         el('a', { href: 'tel:190', style: 'min-height:40px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--destaque-claro);text-decoration:none' },
           icone('telefone', { cor: '#F2A27E', tam: 16 }), 'Ligar 190')),
       el('label', { class: 'campo' },
@@ -1340,6 +1554,7 @@ async function telaPerfil() {
   const admin = ehAdmin();
   let avisos = null;
   try { avisos = await cartaoAvisos(ctx); } catch (e) { console.error(e); }
+  const meuTel = S.projetos?.fora ? await sb.from('telefones').select('telefone').maybeSingle() : { error: true };
 
   const nomeIn = el('input', { class: 'input', value: S.perfil?.nome || '', maxlength: '40' });
   const emailIn = el('input', { class: 'input', type: 'email', placeholder: 'email@da.pessoa', required: true });
@@ -1380,6 +1595,21 @@ async function telaPerfil() {
             el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Compartilhar minhas saídas e chegadas'),
             el('span', { class: 'mini' }, `Nesta casa (${v?.casas?.nome || ''}). O SOS aparece para todos que têm o Fora de casa.`)),
           interruptor)),
+
+      S.temPrefInicio ? el('section', { class: 'card' },
+        el('div', { class: 'linha-toggle' },
+          el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:2px' },
+            el('span', { class: 'sora', style: 'font-size:15px;font-weight:600' }, 'Modo fácil'),
+            el('span', { class: 'mini' }, `Início com botões grandes só para o essencial: SOS, saí e cheguei, ajuda no quarto, banho e encomendas. Só para você, nesta casa (${v?.casas?.nome || ''}).`)),
+          el('button', {
+            type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(Boolean(S.prefInicio?.modo_facil)), 'aria-label': 'Modo fácil',
+            onclick: () => {
+              const novo = !S.prefInicio?.modo_facil;
+              salvarInicio({ modo_facil: novo }, novo ? 'Modo fácil ligado: veja o Início.' : 'Modo fácil desligado.');
+            },
+          }))) : null,
+
+      meuTel.error ? null : cartaoTelefone(meuTel.data?.telefone || null),
 
       avisos,
 
@@ -1439,15 +1669,18 @@ async function telaPerfil() {
 // ---------------------------------------------------------------------
 window.addEventListener('hashchange', () => render());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarNaoLidos(true); });
+window.addEventListener('online', () => { voltouInternet(); });
+window.addEventListener('offline', () => { if (!S.naTelaSemInternet && ['', '#/inicio'].includes(location.hash)) render(); });
 
 async function iniciar() {
   raiz.replaceChildren(el('div', { class: 'carregando' }, 'Carregando…'));
   if (!configurado) { render(); return; }
   const { data } = await sb.auth.getSession();
   S.sessao = data.session;
-  try { await carregarContexto(); } catch (e) { console.error(e); }
+  try { await carregarContexto(); S.contextoFalhou = false; } catch (e) { S.contextoFalhou = true; console.error(e); }
   render();
   sb.auth.onAuthStateChange(async (evento, sessao) => {
+    if (evento === 'SIGNED_OUT') { esquecerContatos(); limparPendente(); }
     if (evento === 'SIGNED_IN' || evento === 'SIGNED_OUT') {
       const mudou = (sessao?.user?.id || null) !== (S.sessao?.user?.id || null);
       S.sessao = sessao;

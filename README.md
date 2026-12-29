@@ -22,8 +22,8 @@ Cada projeto tem duas visões:
 
 | Projeto | Status |
 |---|---|
-| Fora de casa (SOS, saídas e chegadas) | Em desenho |
-| Quarto da Evelyn (regras, não incomodar, ajuda) | Em desenho |
+| Fora de casa (SOS, saídas e chegadas, SOS sem internet por ligação e SMS) | Funcionando |
+| Quarto da Evelyn (regras, não incomodar, ajuda) | Funcionando |
 | Cacto, babosa e erva-baleeira (umidade do solo, secagem com previsão do tempo, luz, ar) | Funcionando com dados fictícios · firmware pronto · aguardando as peças |
 | Avisos no celular (SOS, quarto, rega, banho, encomendas, chegadas, placa, internet, chuva, CO₂, relatório) | Funcionando |
 | Estação do tempo (frentes frias, maré atmosférica, placa × previsão, placa × ERA5 e INMET) | Funcionando com dados fictícios |
@@ -33,6 +33,7 @@ Cada projeto tem duas visões:
 | Mapa do Wi-Fi da casa | Pronto · exemplo com dados fictícios até a placa chegar |
 | CO₂ e qualidade do ar (SCD41) | Funcionando com dados fictícios · firmware pronto |
 | Relatório (hoje, 7 dias e mês, com destaques), aba Alertas e uso do plano grátis | Funcionando |
+| Início do jeito de cada um (projetos fixados) e modo fácil | Funcionando |
 | Sismógrafo | Em breve |
 
 ## Regras do repositório

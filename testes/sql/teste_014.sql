@@ -437,7 +437,9 @@ end $$;
 do $$
 declare
   s uuid := (select id from public.sensores where dispositivo_id = '5f477ace-291d-43dd-8ee5-0eed82cadc78' and chave = 'temp');
-  h0 timestamptz := date_trunc('hour', now() - interval '100 days');
+  -- começo de um bloco de 2 horas do horário de Brasília (como os pontos da série),
+  -- para o teste não depender da hora em que roda
+  h0 timestamptz := date_bin('2 hours', now() - interval '100 days', timestamptz '2000-01-01 03:00:00+00');
   r jsonb;
   antes bigint;
 begin

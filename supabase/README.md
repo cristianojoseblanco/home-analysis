@@ -290,3 +290,41 @@ psql … -f supabase/015_relatorio_alertas.sql
 psql … -f testes/sql/teste_015.sql            # 7 grupos de testes, numa transação desfeita no fim
 node --test testes/*.test.mjs                 # inclui resumo.test.mjs e alertas.test.mjs
 ```
+
+## Início do jeito de cada um e SOS sem internet (016)
+
+### Como instalar
+
+Rode `016_inicio_facil_sos.sql` no SQL Editor (depois do 015). Se o Supabase
+perguntar sobre tabelas sem RLS, toque em "Run and enable RLS" (as duas
+tabelas novas já nascem com RLS).
+
+### O que muda
+
+| Tabela ou função | O que guarda ou faz | Quem vê |
+| --- | --- | --- |
+| `preferencias_inicio` | Os projetos fixados no Início e o modo fácil, por pessoa e casa | Só a própria pessoa |
+| `telefones` | O celular que a pessoa cadastrou no Perfil (formato `+5511…`) | Só a própria pessoa |
+| `contatos_sos(casa)` | Nome e celular dos outros moradores que veem o Fora de casa | Quem também vê o Fora de casa |
+
+**SOS sem internet:** o app guarda no aparelho o resultado de
+`contatos_sos` (atualiza sempre que abre com internet). Se o SOS não sair
+(sem internet, ou o envio falhou ou demorou mais de 12 segundos), abre uma
+tela com "Ligar" e "SMS" para cada contato e os números 190, 192 e 193.
+Ligação e SMS usam o sinal do celular, não a internet. A localização vai no
+texto do SMS só se a pessoa deixar marcado, e ela vê o texto antes de enviar.
+Quando a internet volta, o Início pergunta se ainda precisa registrar o SOS no
+app (vale por 12 horas). Ao sair da conta, os contatos guardados são apagados
+do aparelho.
+
+Sem internet, o app mostra a tela "Sem internet" com o botão do SOS (para
+quem vê o Fora de casa) e os números de emergência, em vez de uma tela de
+erro.
+
+### Testes (fora do Supabase)
+
+```
+psql … -f supabase/016_inicio_facil_sos.sql
+psql … -f testes/sql/teste_016.sql            # 4 grupos de testes, numa transação desfeita no fim
+node --test testes/*.test.mjs                 # inclui sos.test.mjs (telefone, SMS, modo fácil)
+```

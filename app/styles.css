@@ -107,7 +107,7 @@ h1, h2, h3 { margin: 0; }
 
 /* Fora de casa */
 .card-sos { background: var(--escuro); color: #fff; border-radius: 24px; padding: 26px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.botao-sos { position: relative; width: 200px; height: 200px; border: none; border-radius: 50%; background: url('img/sos.webp') center / contain no-repeat; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform .15s ease, filter .15s ease; }
+.botao-sos { position: relative; width: 200px; height: 200px; border: none; border-radius: 50%; background: url('img/sos.webp') center / contain no-repeat, radial-gradient(circle closest-side, #F2394E 0 66%, #5A5560 67% 78%, transparent 79%); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform .15s ease, filter .15s ease; }
 .botao-sos.segurando { transform: scale(.95); filter: brightness(1.08); }
 .botao-sos svg.anel { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); transform: rotate(-90deg); pointer-events: none; }
 .botao-sos svg.anel circle { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 534; stroke-dashoffset: 534; }
@@ -411,4 +411,31 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .92em;
 .chips-filtro button.ativo { background: var(--escuro); color: #fff; }
 .lista.escolhas { gap: 6px; }
 .lista.escolhas .linha-escolha { padding: 11px 14px; }
-.botoes-janela { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; position: sticky; bottom: 0; padding-top: 8px; background: var(--fundo); }
+.botoes-janela { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; position: sticky; bottom: calc(-22px - var(--seguro-baixo)); margin-bottom: calc(-22px - var(--seguro-baixo)); padding: 8px 0 calc(22px + var(--seguro-baixo)); background: var(--fundo); }
+
+/* ---- 016: Início do jeito de cada um, modo fácil e SOS sem internet ---- */
+.botao-todos { margin: 16px 20px 0; min-height: 52px; border: 1px dashed #D2C6B8; border-radius: 16px; background: transparent; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 15px; font-weight: 600; color: var(--texto); }
+.botao-todos[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.botao-todos svg { transform: rotate(90deg); transition: transform .2s; }
+.pendente-sos { margin: 16px 20px 0; box-shadow: inset 0 0 0 2px var(--vermelho); background: #FFF5F6; }
+
+.conteudo.facil { padding-top: 16px; gap: 14px; }
+.card-sos.facil { padding: 30px 20px 22px; }
+.botao-facil { width: 100%; min-height: 96px; border: none; border-radius: 22px; background: var(--card); color: var(--texto); display: flex; align-items: center; gap: 16px; padding: 14px 18px; text-align: left; }
+.botao-facil.escuro { background: var(--escuro); color: #fff; }
+.botao-facil.coluna { flex-direction: column; justify-content: center; gap: 8px; min-height: 140px; text-align: center; }
+.botao-facil strong { font-family: 'Sora', sans-serif; font-size: 20px; font-weight: 700; line-height: 1.2; }
+.botao-facil-texto { display: flex; flex-direction: column; gap: 4px; }
+.botao-facil-texto span { font-size: 16px; color: var(--suave); }
+.botao-facil.escuro .botao-facil-texto span { color: var(--suave-claro); }
+.duas-colunas.facil { gap: 14px; }
+.rodape-facil { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 6px; }
+
+.sos-offline .janela { gap: 14px; }
+.contato-sos { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--card); }
+.contato-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.contato-sos .botao { text-decoration: none; }
+.emergencias { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.botao-emergencia { min-height: 64px; border-radius: 14px; background: #FBE3E6; color: var(--vermelho); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.botao-emergencia strong { font-family: 'Sora', sans-serif; font-size: 22px; }
+.botao-emergencia span { font-size: 12px; font-weight: 600; color: var(--texto); }
