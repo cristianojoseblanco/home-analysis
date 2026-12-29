@@ -13,8 +13,12 @@ $$;
 create function pg_temp.ninguem() returns void language sql as $$
   select set_config('request.jwt.claims', '', true);
 $$;
+-- só o que vai para o celular (desde o 015, o resto fica "só no app")
 create function pg_temp.avisos(p_user text, p_tipo text default null) returns setof public.notificacoes language sql as $$
-  select * from public.notificacoes where user_id = p_user::uuid and (p_tipo is null or tipo = p_tipo) order by id;
+  select * from public.notificacoes where user_id = p_user::uuid and not so_app and (p_tipo is null or tipo = p_tipo) order by id;
+$$;
+create function pg_temp.celular(p_id bigint) returns boolean language sql as $$
+  select p_id is not null and not (select so_app from public.notificacoes where id = p_id);
 $$;
 create function pg_temp.agora_local() returns timestamp language sql as $$
   select now() at time zone 'America/Sao_Paulo';
@@ -37,17 +41,17 @@ declare
   v bigint;
 begin
   -- padrões sem preferências salvas
-  assert privado.avisar(c, casa, 'encomenda', 't', 'c') is not null, 'encomendas: ligado por padrão';
-  assert privado.avisar(c, casa, 'chegada', 't', 'c') is not null, 'chegadas: ligado por padrão';
-  assert privado.avisar(c, casa, 'relatorio', 't', 'c') is not null, 'relatório: ligado por padrão';
-  assert privado.avisar(c, casa, 'chuva', 't', 'c') is null, 'chuva: desligado por padrão';
-  assert privado.avisar(c, casa, 'ar', 't', 'c') is null, 'CO₂: desligado por padrão';
-  assert privado.avisar(c, casa, 'quarto', 't', 'c') is not null, 'quarto: sempre';
+  assert pg_temp.celular(privado.avisar(c, casa, 'encomenda', 't', 'c')), 'encomendas: ligado por padrão';
+  assert pg_temp.celular(privado.avisar(c, casa, 'chegada', 't', 'c')), 'chegadas: ligado por padrão';
+  assert pg_temp.celular(privado.avisar(c, casa, 'relatorio', 't', 'c')), 'relatório: ligado por padrão';
+  assert not pg_temp.celular(privado.avisar(c, casa, 'chuva', 't', 'c')), 'chuva: desligado por padrão';
+  assert not pg_temp.celular(privado.avisar(c, casa, 'ar', 't', 'c')), 'CO₂: desligado por padrão';
+  assert pg_temp.celular(privado.avisar(c, casa, 'quarto', 't', 'c')), 'quarto: sempre';
   -- não incomodar agora (cobre a hora atual)
   insert into public.preferencias_aviso (user_id, chuva, ar, silencio_inicio, silencio_fim)
   values (c, true, true, (agora - interval '1 hour')::time, (agora + interval '1 hour')::time);
-  assert privado.avisar(c, casa, 'chuva', 't', 'c') is null, 'chuva no não incomodar: descarta';
-  assert privado.avisar(c, casa, 'ar', 't', 'c') is null, 'CO₂ no não incomodar: descarta';
+  assert not pg_temp.celular(privado.avisar(c, casa, 'chuva', 't', 'c')), 'chuva no não incomodar: não vai para o celular';
+  assert not pg_temp.celular(privado.avisar(c, casa, 'ar', 't', 'c')), 'CO₂ no não incomodar: não vai para o celular';
   v := privado.avisar(c, casa, 'quarto', 't', 'c');
   assert (select enviar_apos <= now() from public.notificacoes where id = v), 'quarto passa na hora';
   v := privado.avisar(c, casa, 'banho', 't', 'c');
@@ -55,7 +59,7 @@ begin
   v := privado.avisar(c, casa, 'encomenda', 't', 'c');
   assert (select enviar_apos > now() from public.notificacoes where id = v), 'encomenda espera';
   update public.preferencias_aviso set silencio_inicio = null, silencio_fim = null where user_id = c;
-  assert privado.avisar(c, casa, 'chuva', 't', 'c') is not null, 'chuva fora do não incomodar: vai';
+  assert pg_temp.celular(privado.avisar(c, casa, 'chuva', 't', 'c')), 'chuva fora do não incomodar: vai';
   assert privado.milhar(1520) = '1.520' and privado.milhar(999) = '999' and privado.milhar(1234567) = '1.234.567', 'milhar';
   delete from public.notificacoes;
   delete from public.preferencias_aviso;
@@ -220,13 +224,17 @@ begin
   assert not exists (select 1 from privado.chuva_casas()), 'ninguém quer o aviso de chuva';
   insert into public.preferencias_aviso (user_id, chuva) values ('33333333-3333-3333-3333-333333333333', true);
   assert (select count(*) from privado.chuva_casas()) = 1, 'Raimundo quer';
-  assert privado.concluir_chuva(casa, t0, t0 + interval '2 hours', 'Chuva chegando', 'A previsão indica chuva a partir das 15h.') = 1,
-    'só Raimundo recebe (os outros não ligaram)';
+  assert privado.concluir_chuva(casa, t0, t0 + interval '2 hours', 'Chuva chegando', 'A previsão indica chuva a partir das 15h.') >= 1, 'avisa';
+  assert (select count(*) from pg_temp.avisos('33333333-3333-3333-3333-333333333333', 'chuva')) = 1
+     and (select count(*) from pg_temp.avisos('11111111-1111-1111-1111-111111111111', 'chuva')) = 0,
+    'no celular, só Raimundo (os outros não ligaram)';
+  assert exists (select 1 from public.notificacoes where tipo = 'chuva' and so_app
+                 and user_id = '11111111-1111-1111-1111-111111111111'), 'os outros veem na caixa do app (015)';
   assert (select url from pg_temp.avisos('33333333-3333-3333-3333-333333333333', 'chuva') limit 1) = '#/guarda-chuva';
   assert privado.concluir_chuva(casa, t0 + interval '1 hour', t0 + interval '4 hours', 'x', 'y') = 0, 'mesma chuva: não repete';
   assert privado.concluir_chuva(casa, t0 + interval '6 hours', t0 + interval '7 hours', 'x', 'y') = 0, 'até 3 h depois do fim (4h + 3h): ainda a mesma, e o fim vai para 7h';
   assert privado.concluir_chuva(casa, t0 + interval '9 hours', t0 + interval '10 hours', 'x', 'y') = 0, '7h + 3h = 10h: ainda a mesma';
-  assert privado.concluir_chuva(casa, t0 + interval '14 hours', t0 + interval '15 hours', 'Chuva chegando', 'outra') = 1, 'mais de 3 h sem chuva: chuva nova, avisa';
+  assert privado.concluir_chuva(casa, t0 + interval '14 hours', t0 + interval '15 hours', 'Chuva chegando', 'outra') >= 1, 'mais de 3 h sem chuva: chuva nova, avisa';
   update public.casas set latitude = null, longitude = null where id = casa;
   assert not exists (select 1 from privado.chuva_casas()), 'casa sem localização: não dá para olhar a previsão';
   update public.casas set latitude = -23.69, longitude = -46.56 where id = casa;
@@ -407,7 +415,9 @@ begin
   end;
   perform pg_temp.ninguem();
   -- fictício: só o dono, e só se ele ligou o aviso de CO₂
-  assert privado.vigiar_ar() = 0, 'ninguém ligou o aviso de CO₂';
+  assert privado.vigiar_ar() = 1, 'ninguém ligou o aviso de CO₂: o dono vê só no app (015)';
+  assert not exists (select 1 from pg_temp.avisos('11111111-1111-1111-1111-111111111111', 'ar')), 'nada no celular';
+  assert exists (select 1 from public.notificacoes where tipo = 'ar' and so_app), 'mas está na caixa do app';
   delete from privado.alertas;
   insert into public.preferencias_aviso (user_id, ar) values ('11111111-1111-1111-1111-111111111111', true), ('22222222-2222-2222-2222-222222222222', true);
   assert privado.vigiar_ar() = 1, 'só o dono (dado fictício)';
@@ -522,7 +532,10 @@ begin
   perform pg_temp.ninguem();
   -- aviso do dia 1 (Evelyn desligou)
   insert into public.preferencias_aviso (user_id, relatorio) values ('22222222-2222-2222-2222-222222222222', false);
-  assert privado.enviar_relatorios(mes) = 2, 'Cristiano e Raimundo';
+  assert privado.enviar_relatorios(mes) = 3, 'os três (desde o 015, quem desligou vê só no app)';
+  assert not exists (select 1 from pg_temp.avisos('22222222-2222-2222-2222-222222222222', 'relatorio')), 'Evelyn: nada no celular';
+  assert exists (select 1 from public.notificacoes where tipo = 'relatorio' and so_app
+                 and user_id = '22222222-2222-2222-2222-222222222222'), 'Evelyn: na caixa do app';
   select * into n from pg_temp.avisos('33333333-3333-3333-3333-333333333333', 'relatorio');
   assert n.titulo = 'Relatório de ' || privado.nome_mes(mes) || ' · São Bernardo' and n.url = '#/relatorio/' || to_char(mes, 'YYYY-MM'), n.titulo || ' ' || n.url;
   assert not exists (select 1 from pg_temp.avisos('11111111-1111-1111-1111-111111111111', 'relatorio') where ficticio), 'relatório não sai como fictício';

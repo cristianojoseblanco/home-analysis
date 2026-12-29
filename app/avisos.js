@@ -114,6 +114,7 @@ const NOVOS_014 = ['encomendas', 'chegadas', 'chuva', 'relatorio', 'ar'];
 const SILENCIOS = [['', 'Desligado'], ['22:00-07:00', 'Das 22h às 7h'], ['23:00-07:00', 'Das 23h às 7h'], ['23:00-08:00', 'Das 23h às 8h'], ['00:00-07:00', 'Da meia-noite às 7h']];
 
 function estadoDoAviso(n) {
+  if (n.so_app) return 'só no app (esse aviso está desligado aqui)';
   if (!n.enviada_em) {
     if (new Date(n.enviar_apos) > Date.now() + MIN) return `esperando o “não incomodar” (sai às ${fmtHora.format(new Date(n.enviar_apos))})`;
     return n.tentativas ? 'tentando de novo' : 'saindo…';
@@ -131,7 +132,8 @@ export async function cartaoAvisos(ctx) {
   const [pref, aparelhos, ultimos, chave, colunas014] = await Promise.all([
     sb.from('preferencias_aviso').select('*').maybeSingle(),
     sb.from('inscricoes_push').select('id, endpoint, aparelho, criada_em, ultimo_envio_em, falhas').order('criada_em'),
-    sb.from('notificacoes').select('id, tipo, titulo, criada_em, enviar_apos, enviada_em, aparelhos, tentativas, erro, ficticio').order('criada_em', { ascending: false }).limit(8),
+    // '*' traz so_app quando o banco já tem o 015 e não quebra antes dele
+    sb.from('notificacoes').select('*').order('criada_em', { ascending: false }).limit(8),
     sb.rpc('chave_push'),
     sb.from('preferencias_aviso').select('encomendas').limit(1),
   ]);
@@ -230,7 +232,7 @@ export async function cartaoAvisos(ctx) {
     }, [...SILENCIOS, ...(silencioAtual && !SILENCIOS.some(([v]) => v === silencioAtual) ? [[silencioAtual, silencioAtual.replace('-', ' às ')]] : [])]
       .map(([v, r]) => el('option', { value: v, selected: v === silencioAtual }, r))),
     el('span', { class: 'mini' }, tem014
-      ? 'Nesse horário os avisos esperam e saem no fim. SOS, chamada do quarto e banho passam sempre; chuva chegando e CO₂ alto não saem (depois não servem mais).'
+      ? 'Nesse horário os avisos esperam e saem no fim. SOS, chamada do quarto e banho passam sempre; chuva chegando e CO₂ alto não vão para o celular (depois não servem mais), mas ficam na aba Alertas.'
       : 'Nesse horário os avisos esperam e saem no fim. SOS passa sempre.'));
 
   // 3. aparelhos e últimos avisos
@@ -265,6 +267,7 @@ export async function cartaoAvisos(ctx) {
       },
     }, 'Mandar um aviso de teste') : null,
     el('h3', { class: 'subtitulo' }, 'Quais avisos'),
+    el('span', { class: 'mini' }, 'Desligado aqui = não vai para o celular. O aviso continua aparecendo na aba Alertas, marcado “só no app”.'),
     el('div', { class: 'lista-toggles' }, tipos),
     silencio,
     el('details', { class: 'detalhes' },

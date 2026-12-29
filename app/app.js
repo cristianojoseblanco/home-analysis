@@ -2,8 +2,9 @@
 // Telas: login, primeira casa, Início, Fora de casa, Quarto, Encomendas, Banho,
 // Plantas e Placas (plantas.js), Estação do tempo e Guarda-chuva (estacao.js),
 // Vigia e Internet (vigia.js), modo ao vivo das placas (aovivo.js), Mapa do
-// Wi-Fi (wifi.js), Ar do quarto (ar.js), Relatório do mês (relatorio.js) e
-// Perfil (com os avisos, avisos.js, e o uso do plano, plano.js).
+// Wi-Fi (wifi.js), Ar do quarto (ar.js), as abas Relatório (relatorio.js, com
+// os destaques de resumo.js) e Alertas (alertas.js) e o Perfil (com os avisos,
+// avisos.js, e o uso do plano, plano.js).
 // Dados no Supabase; regras de acesso no banco (RLS), ver supabase/*.sql.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -17,6 +18,7 @@ import { telaAoVivo } from './aovivo.js';
 import { telaWifi } from './wifi.js';
 import { telaAr } from './ar.js';
 import { telaRelatorio } from './relatorio.js';
+import { telaAlertas } from './alertas.js';
 import { cartaoPlano } from './plano.js';
 
 // ---------------------------------------------------------------------
@@ -41,6 +43,14 @@ const ICONES = {
   lixeira: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
   mais: '<path d="M12 5v14"/><path d="M5 12h14"/>',
   pacote: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/><path d="M7.5 5.5l9 5"/>',
+  relatorio: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/>',
+  gota: '<path d="M12 21a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5S12.5 4.5 12 2c-.5 2.5-2 4.9-4 6.5S5 12 5 14a7 7 0 0 0 7 7z"/>',
+  chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  wifi: '<path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M2 9a15 15 0 0 1 20 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20h.01"/>',
+  nuvem: '<path d="M7 17a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19 9.5 3.8 3.8 0 0 1 17.5 17"/><path d="M9 19v2M13 18v3M17 19v2"/>',
+  vento: '<path d="M17.7 7.7A2.5 2.5 0 1 1 19.5 12H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  alerta: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  termometro: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
   copiar: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
 };
 
@@ -224,7 +234,7 @@ const ctx = {
   el, icone, img3d, sb, S, ok, toast, ir, hora, ehDono, ehAdmin,
   casa: () => vinculoAtual()?.casas || null,
   cabecalho: (...a) => cabecalho(...a), nav: (...a) => nav(...a),
-  render: () => render(),
+  render: () => render(), atualizarNaoLidos: (forcar) => atualizarNaoLidos(forcar),
   copiar: async (t) => {
     try { await navigator.clipboard.writeText(t); toast('Copiado.'); }
     catch { toast('Não deu para copiar sozinho: toque e segure no texto para copiar.'); }
@@ -232,7 +242,10 @@ const ctx = {
 };
 
 async function carregarContexto() {
+  S.naoLidos = 0;
+  naoLidosEm = 0;
   if (!S.sessao) {
+    try { navigator.clearAppBadge?.(); } catch { /* nada a limpar */ }
     Object.assign(S, { perfil: null, vinculos: [], casaId: null, moradores: [], nomes: {} });
     return;
   }
@@ -331,6 +344,10 @@ function assinarTempoReal() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'respostas_sos' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chamadas_ajuda' }, aoMudar)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projetos', filter: filtro }, async () => { await carregarProjetos(); aoMudar(); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notificacoes', filter: `user_id=eq.${uid()}` }, () => {
+      atualizarNaoLidos(true);
+      if ((location.hash || '') === '#/alertas') render();
+    })
     .subscribe();
 }
 
@@ -354,13 +371,14 @@ async function render() {
         '#/perfil': telaPerfil, '#/placas': () => telaPlacas(ctx),
         '#/estacao': () => telaEstacao(ctx), '#/guarda-chuva': () => telaGuardaChuva(ctx),
         '#/vigia': () => telaVigia(ctx), '#/internet': () => telaInternet(ctx),
-        '#/wifi': () => telaWifi(ctx), '#/ar': () => telaAr(ctx), '#/relatorio': () => telaRelatorio(ctx, null),
+        '#/wifi': () => telaWifi(ctx), '#/ar': () => telaAr(ctx),
+        '#/relatorio': () => telaRelatorio(ctx, null), '#/alertas': () => telaAlertas(ctx),
       };
       const planta = rota.match(/^#\/planta\/([a-z0-9_]+)$/);
       if (planta) telas[rota] = () => telaPlanta(ctx, planta[1]);
       const placa = rota.match(/^#\/placa\/([0-9a-f-]{36})$/);
       if (placa) telas[rota] = () => telaAoVivo(ctx, placa[1]);
-      const relatorio = rota.match(/^#\/relatorio\/(\d{4}-\d{2})$/);
+      const relatorio = rota.match(/^#\/relatorio\/(\d{4}-\d{2}|hoje|7d)$/);
       if (relatorio) telas[rota] = () => telaRelatorio(ctx, relatorio[1]);
       tela = await (vePagina(rota) && telas[rota] || telaInicio)();
     }
@@ -371,19 +389,47 @@ async function render() {
   }
   if (seq !== renderSeq) return; // uma tela mais nova já foi pedida
   raiz.replaceChildren(tela);
+  atualizarNaoLidos();
 }
 
 function nav(ativa) {
-  const item = (rota, rotulo, ic, extra = {}) => el('button', {
+  const item = (rota, rotulo, ic, extra = null) => el('button', {
     type: 'button', class: ativa === rota ? 'ativo' : '', 'aria-label': rotulo,
     'aria-current': ativa === rota ? 'page' : null,
-    onclick: extra.onclick || (() => ir(rota)),
-  }, icone(ic, { tam: 24 }), rotulo);
+    onclick: () => ir(rota),
+  }, icone(ic, { tam: 24 }), rotulo, extra);
   return el('nav', { class: 'nav', 'aria-label': 'Navegação principal' },
     item('#/inicio', 'Início', 'casa'),
-    item('#/graficos', 'Gráficos', 'grafico', { onclick: () => toast('Os gráficos ficam dentro de cada projeto. Ex.: Cacto → Ciência.') }),
-    item('#/fora', 'Alertas', 'sino'),
+    item('#/relatorio', 'Relatório', 'relatorio'),
+    item('#/alertas', 'Alertas', 'sino', contador()),
     item('#/perfil', 'Perfil', 'perfil'));
+}
+
+// Número de avisos não lidos (na aba Alertas, no sininho e no ícone do app).
+function contador() {
+  const n = S.naoLidos || 0;
+  return el('span', { class: 'contador', 'data-contador': 'alertas', hidden: !n, 'aria-label': `${n} não lidos` }, n > 99 ? '99+' : String(n));
+}
+
+let naoLidosEm = 0;
+async function atualizarNaoLidos(forcar = false) {
+  if (!S.sessao || !S.casaId) return;
+  if (!forcar && Date.now() - naoLidosEm < 15000) return;
+  naoLidosEm = Date.now();
+  const { data, error } = await sb.rpc('avisos_nao_lidos', { p_casa: S.casaId });
+  if (error) return;  // banco sem o 015: fica sem número
+  S.naoLidos = Number(data) || 0;
+  document.querySelectorAll('[data-contador="alertas"]').forEach((b) => {
+    b.textContent = S.naoLidos > 99 ? '99+' : String(S.naoLidos);
+    b.hidden = !S.naoLidos;
+    b.setAttribute('aria-label', `${S.naoLidos} não lidos`);
+  });
+  try {
+    if (S.naoLidos && navigator.setAppBadge) await navigator.setAppBadge(S.naoLidos);
+    else if (navigator.clearAppBadge) await navigator.clearAppBadge();
+    // o service worker parte deste número quando chega um aviso com o app fechado
+    await (await caches.open('home-analysis-contador')).put('nao-lidos', new Response(String(S.naoLidos)));
+  } catch { /* sem permissão para o número no ícone */ }
 }
 
 function cabecalho(titulo, voltar = '#/inicio') {
@@ -554,7 +600,7 @@ async function telaInicio() {
     el('section', { class: 'topo-escuro' },
       el('div', { class: 'topo-linha' },
         el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, el('span', { class: 'rotulo-claro' }, 'Casa'), seletor),
-        el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/fora') }, icone('sino', { tam: 20 })))),
+        el('button', { type: 'button', class: 'botao-icone', 'aria-label': 'Alertas', onclick: () => ir('#/alertas') }, icone('sino', { tam: 20 }), contador()))),
     status,
     el('div', { class: 'filtros' },
       el('label', { class: 'filtro' },
@@ -1339,11 +1385,6 @@ async function telaPerfil() {
 
       admin && S.projetos ? secaoAcesso() : null,
 
-      el('section', { class: 'card' },
-        el('h2', { style: 'font-size:17px' }, 'Relatório do mês'),
-        el('span', { class: 'mini' }, 'O resumo de cada mês da casa: regas, internet, energia, banhos, encomendas e o que mais você vê. No dia 1 chega um aviso.'),
-        el('button', { type: 'button', class: 'botao contorno', onclick: () => ir('#/relatorio') }, 'Abrir o relatório')),
-
       ehDono() ? el('section', { class: 'card' },
         el('h2', { style: 'font-size:17px' }, 'Placas e sensores'),
         el('span', { class: 'mini' }, 'Cadastre placas ESP32 reais ou simuladas (dados fictícios), gere tokens, monte e calibre sensores ao vivo. Só você vê.'),
@@ -1397,6 +1438,7 @@ async function telaPerfil() {
 // Início do app
 // ---------------------------------------------------------------------
 window.addEventListener('hashchange', () => render());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarNaoLidos(true); });
 
 async function iniciar() {
   raiz.replaceChildren(el('div', { class: 'carregando' }, 'Carregando…'));

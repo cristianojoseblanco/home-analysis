@@ -10,8 +10,9 @@ begin;
 create function pg_temp.como(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
 $$;
+-- só o que vai para o celular (desde o 015, o resto fica "só no app")
 create function pg_temp.avisos(p_user text) returns setof public.notificacoes language sql as $$
-  select * from public.notificacoes where user_id = p_user::uuid order by id;
+  select * from public.notificacoes where user_id = p_user::uuid and not so_app order by id;
 $$;
 -- relógio local da casa, para as preferências de horário
 create function pg_temp.agora_local() returns timestamp language sql as $$
@@ -123,14 +124,16 @@ do $$
 declare v_id bigint;
 begin
   v_id := privado.avisar('11111111-1111-1111-1111-111111111111', null, 'internet', 'x', 'y');
-  assert v_id is null, 'internet vem desligada por padrão';
+  -- desde o 015: o que vem desligado não vai para o celular, mas fica na caixa do app
+  assert (select so_app and enviada_em is not null from public.notificacoes where notificacoes.id = v_id),
+    'internet vem desligada por padrão (só no app)';
   v_id := privado.avisar('11111111-1111-1111-1111-111111111111', null, 'rega', 'Hora de regar o cacto', 'z', '#/planta/cacto', true);
   assert (select titulo from public.notificacoes where notificacoes.id = v_id) = 'Fictício · Hora de regar o cacto';
   insert into public.preferencias_aviso (user_id, ficticios, silencio_inicio, silencio_fim)
   values ('11111111-1111-1111-1111-111111111111', false,
           (pg_temp.agora_local() - interval '1 hour')::time, (pg_temp.agora_local() + interval '1 hour')::time);
   v_id := privado.avisar('11111111-1111-1111-1111-111111111111', null, 'rega', 'x', 'y', null, true);
-  assert v_id is null, 'avisos fictícios desligados';
+  assert (select so_app from public.notificacoes where notificacoes.id = v_id), 'avisos fictícios desligados (só no app)';
   v_id := privado.avisar('11111111-1111-1111-1111-111111111111', null, 'rega', 'Real', 'y');
   assert (select enviar_apos from public.notificacoes where notificacoes.id = v_id) > now() + interval '50 minutes',
     'no silêncio: espera o fim';

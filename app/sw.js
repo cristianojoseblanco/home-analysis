@@ -2,10 +2,11 @@
 // avisos no celular (Web Push).
 // Arquivos: sempre tenta a rede primeiro (para pegar atualizações) e usa o
 // cache só se estiver sem internet. Dados do Supabase nunca são guardados aqui.
-const CACHE = 'home-analysis-v24';
+const CACHE = 'home-analysis-v25';
+const CONTADOR = 'home-analysis-contador';   // quantos avisos não lidos (o app grava; cada aviso soma 1)
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'plantas.js', 'graficos.js', 'ciencia.js', 'previsao.js',
   'estacao.js', 'vigia.js', 'avisos.js', 'atmosfera.js', 'guarda_chuva.js', 'config.js', 'manifest.webmanifest',
-  'aovivo.js', 'montagem.js', 'wifi.js', 'radio.js', 'ar.js', 'qualidade_ar.js', 'relatorio.js', 'plano.js',
+  'aovivo.js', 'montagem.js', 'wifi.js', 'radio.js', 'ar.js', 'qualidade_ar.js', 'relatorio.js', 'resumo.js', 'alertas.js', 'plano.js',
   'oficiais.js', 'comparar.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'img/sos.webp'];
 
@@ -15,7 +16,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((nomes) => Promise.all(nomes.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+    .then((nomes) => Promise.all(nomes.filter((n) => n !== CACHE && n !== CONTADOR).map((n) => caches.delete(n))))
     .then(() => self.clients.claim()));
 });
 
@@ -67,8 +68,21 @@ self.addEventListener('push', (e) => {
     dados = { titulo: 'Home Analysis', corpo: e.data ? e.data.text() : '' };
   }
   const { titulo, opcoes } = montarAviso(dados);
-  e.waitUntil(self.registration.showNotification(titulo, opcoes));
+  e.waitUntil(Promise.all([self.registration.showNotification(titulo, opcoes), somarNoIcone()]));
 });
+
+// Número no ícone do app: parte do que o app gravou da última vez e soma 1 a
+// cada aviso que chega; quando o app abre, ele põe o número certo de novo.
+async function somarNoIcone() {
+  if (!self.navigator || !self.navigator.setAppBadge) return;
+  try {
+    const c = await caches.open(CONTADOR);
+    const r = await c.match('nao-lidos');
+    const n = (r ? Number(await r.text()) || 0 : 0) + 1;
+    await c.put('nao-lidos', new Response(String(n)));
+    await self.navigator.setAppBadge(n);
+  } catch { /* sem número no ícone, tudo bem */ }
+}
 
 // Tocou no aviso: abre o app na tela do aviso (ou traz o app aberto para a frente).
 self.addEventListener('notificationclick', (e) => {

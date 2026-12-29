@@ -9,16 +9,17 @@ import vm from 'node:vm';
 const CODIGO = readFileSync(new URL('../app/sw.js', import.meta.url), 'utf8');
 const ESCOPO = 'https://cristianojoseblanco.github.io/home-analysis/';
 
-function carregar() {
+function carregar(extra = {}) {
   const ouvintes = {}, mostradas = [], janelas = [], abertas = [];
   const self = {
+    navigator: extra.navigator,
     addEventListener: (tipo, fn) => { ouvintes[tipo] = fn; },
     registration: { scope: ESCOPO, showNotification: async (titulo, opcoes) => { mostradas.push({ titulo, opcoes }); } },
     clients: { matchAll: async () => janelas, openWindow: async (u) => { abertas.push(u); }, claim: async () => {} },
     location: { origin: 'https://cristianojoseblanco.github.io' },
     skipWaiting: () => {},
   };
-  vm.runInContext(CODIGO, vm.createContext({ self, caches: {}, fetch: () => {}, URL, Date, console }));
+  vm.runInContext(CODIGO, vm.createContext({ self, caches: extra.caches || {}, fetch: () => {}, URL, Date, console, Response }));
   const disparar = async (tipo, evento) => {
     const esperas = [];
     ouvintes[tipo]({ ...evento, waitUntil: (p) => esperas.push(p) });
@@ -71,4 +72,22 @@ test('tocar: com o app aberto, leva para a tela do aviso; fechado, abre o app ne
   const sw2 = carregar();
   await sw2.disparar('notificationclick', { notification: { data: { url: '#/planta/cacto' }, close: () => {} } });
   assert.deepEqual(sw2.abertas, [`${ESCOPO}#/planta/cacto`]);
+});
+
+test('número no ícone: parte do que o app gravou e soma 1 a cada aviso', async () => {
+  const guardado = new Map([['nao-lidos', '2']]);
+  const marcados = [];
+  const caixa = {
+    match: async (k) => (guardado.has(k) ? { text: async () => guardado.get(k) } : undefined),
+    put: async (k, r) => { guardado.set(k, await r.text()); },
+  };
+  const sw = carregar({ navigator: { setAppBadge: async (n) => { marcados.push(n); } }, caches: { open: async () => caixa } });
+  await sw.disparar('push', push({ titulo: 'Oi', corpo: 'um' }));
+  await sw.disparar('push', push({ titulo: 'Oi de novo', corpo: 'dois' }));
+  assert.deepEqual(marcados, [3, 4]);
+  assert.equal(sw.mostradas.length, 2);
+  // sem a API de número no ícone, o aviso aparece do mesmo jeito
+  const sem = carregar();
+  await sem.disparar('push', push({ titulo: 'Oi', corpo: 'um' }));
+  assert.equal(sem.mostradas.length, 1);
 });

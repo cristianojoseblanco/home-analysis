@@ -174,7 +174,8 @@ O código de rastreio das encomendas nunca vai no aviso.
 
 **Não incomodar por tipo:** SOS, chamada do quarto, banho e teste passam
 sempre (são na hora, ou a pessoa pediu, como entrar na fila do banho); chuva
-chegando e CO₂ alto não saem (depois não servem mais); o resto espera o fim.
+chegando e CO₂ alto não vão para o celular (depois não servem mais; desde o
+015 ficam "só no app", na aba Alertas); o resto espera o fim.
 
 **Chuva chegando, honestamente:** no Brasil o Open-Meteo dá a previsão de hora
 em hora de modelos do tempo, não de radar (o "a cada 15 minutos" dele aqui é
@@ -229,4 +230,63 @@ Perfil → Uso do plano grátis (`uso_do_plano`).
 psql … -f supabase/014_avisos_ao_vivo_ar_relatorio.sql
 psql … -f testes/sql/teste_014.sql            # 13 grupos de testes, numa transação desfeita no fim
 python3 testes/push/teste_funcao_local.py     # agora também chuva chegando e INMET (com servidores falsos)
+```
+
+## Abas Relatório e Alertas (015)
+
+### Como instalar
+
+Rode `015_relatorio_alertas.sql` no SQL Editor (depois do 014). Se o Supabase
+perguntar sobre tabelas sem RLS, toque em "Run and enable RLS" (a tabela nova
+já nasce com RLS). A função de avisos não muda.
+
+### O que muda
+
+- **"Só no app":** aviso desligado no Perfil (ou fictício com "Avisos dos
+  dados fictícios" desligado, ou chuva e CO₂ no "não incomodar") vira uma
+  linha com `notificacoes.so_app`: não vai para o celular, mas aparece na aba
+  Alertas. A função de avisos nunca pega essas linhas (já nascem com
+  `enviada_em`).
+- **Lidos:** `notificacoes.lida_em`. Abrir a aba Alertas marca tudo como lido
+  (`marcar_avisos_lidos`); o número no sininho, na aba e no ícone do app vem
+  de `avisos_nao_lidos`. `notificacoes` entrou no tempo real, então um aviso
+  novo muda o número na hora.
+- **Aberto agora** (`alertas_abertos`): SOS sem resolver, chamada do quarto
+  sem ninguém ir (últimas 24 h), placa sem enviar, planta pedindo água, CO₂
+  alto e chuva prevista. Some quando resolve. Cada pessoa só vê o dos projetos
+  que vê; o que vem de placa simulada, só o dono.
+- **Relatório por período** (`resumo_periodo`), sempre com o período anterior
+  do mesmo tamanho para comparar:
+
+| Período | O quê | Comparado com |
+| --- | --- | --- |
+| Hoje | Desde 0h | Ontem, de 0h até esta hora |
+| 7 dias | As últimas 168 horas | As 168 horas antes |
+| Mês (até 12 meses atrás) | O mês; o atual, até agora | O mês anterior inteiro; para o mês atual, até o mesmo ponto |
+
+- **Projetos do relatório** (`preferencias_relatorio`): cada pessoa escolhe os
+  seus, entre os que vê; só ela lê e muda a escolha.
+- O relatório do dia 1 continua igual, agora com a mesma conta
+  (`relatorio_periodo`).
+
+### Destaques sem IA, por enquanto
+
+Os destaques saem de regras em `app/resumo.js` (testadas em
+`testes/resumo.test.mjs`). Cada destaque é um objeto `{ secao, nivel, icone,
+texto, url, ficticio, dados }`, com os números em `dados`. Uma IA pode, no
+futuro, ler essa lista e escrever o resumo, sem mudar o banco.
+
+### Uma limitação honesta
+
+Enquanto a placa está calada, o banco não sabe se faltou energia ou internet
+(sem internet ela continua medindo e manda depois). Por isso a caixinha diz
+"placa sem enviar (energia ou internet)", e as quedas de internet aparecem
+quando a placa volta.
+
+### Testes (fora do Supabase)
+
+```
+psql … -f supabase/015_relatorio_alertas.sql
+psql … -f testes/sql/teste_015.sql            # 7 grupos de testes, numa transação desfeita no fim
+node --test testes/*.test.mjs                 # inclui resumo.test.mjs e alertas.test.mjs
 ```

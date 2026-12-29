@@ -32,7 +32,7 @@ Cada projeto tem duas visões:
 | Modo ao vivo: montagem e calibração das placas | Pronto · demonstração com dados fictícios até a placa chegar |
 | Mapa do Wi-Fi da casa | Pronto · exemplo com dados fictícios até a placa chegar |
 | CO₂ e qualidade do ar (SCD41) | Funcionando com dados fictícios · firmware pronto |
-| Relatório do mês e uso do plano grátis | Funcionando |
+| Relatório (hoje, 7 dias e mês, com destaques), aba Alertas e uso do plano grátis | Funcionando |
 | Sismógrafo | Em breve |
 
 ## Regras do repositório
