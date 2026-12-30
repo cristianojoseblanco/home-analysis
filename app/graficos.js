@@ -2,6 +2,8 @@
 // Dado fictício sempre aparece diferente: linha tracejada, barras
 // listradas e a marca d'água "DADOS FICTÍCIOS" no fundo.
 
+import { rotuloFonte, dicaFonte } from './fontes.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 const HORA = 3600000;
 const DIA = 24 * HORA;
@@ -123,6 +125,13 @@ function marcaDagua(W, H) {
   }, 'DADOS FICTÍCIOS');
 }
 
+// De onde vem: nosso sensor, nosso modelo ou fonte externa (ver fontes.js).
+export function chipFonte(fonte, { pequeno = false } = {}) {
+  const fic = fonte.tipo !== 'externo' && fonte.origem === 'simulado';
+  return html('span', { class: `fonte fonte-${fonte.tipo}${fic ? ' ficticio' : ''}${pequeno ? ' pequeno' : ''}`, title: dicaFonte(fonte) },
+    html('span', { class: 'fonte-ponto', 'aria-hidden': 'true' }), rotuloFonte(fonte));
+}
+
 export function chipOrigem(origem, { pequeno = false } = {}) {
   const r = origem === 'real';
   return html('span', { class: `origem ${r ? 'origem-real' : 'origem-ficticio'}${pequeno ? ' pequeno' : ''}`, title: r ? 'Dado medido por sensor de verdade' : 'Dado inventado pelo simulador' },
@@ -133,7 +142,7 @@ function legenda(itens) {
   return html('div', { class: 'grafico-legenda' }, itens.map((it) => html('span', { class: 'item' },
     html('span', { class: `amostra${it.tracejada ? ' tracejada' : ''}${it.faixa ? ' faixa' : ''}${it.ponto ? ' ponto' : ''}${it.barra ? ' barra' : ''}${it.listrada ? ' listrada' : ''}`, style: `--cor:${it.cor}` }),
     it.nome,
-    it.origem ? chipOrigem(it.origem, { pequeno: true }) : null)));
+    it.fonte ? chipFonte(it.fonte, { pequeno: true }) : it.origem ? chipOrigem(it.origem, { pequeno: true }) : null)));
 }
 
 // Em tela cheia, 1 unidade do desenho ≈ 1 px: o texto fica do mesmo tamanho e o
@@ -331,7 +340,7 @@ export function grafico(opcoes) {
   caixaGrafico.append(raiz);
   if (mostrarLegenda) {
     const itens = [
-      ...series.filter((s) => s.nome && s.pontos.length).map((s) => ({ nome: s.nome, cor: s.cor, tracejada: s.origem === 'simulado', ponto: s.tipo === 'pontos', origem: s.origem })),
+      ...series.filter((s) => s.nome && s.pontos.length).map((s) => ({ nome: s.nome, cor: s.cor, tracejada: s.origem === 'simulado' || s.tracejada, ponto: s.tipo === 'pontos', origem: s.origem, fonte: s.fonte })),
       ...faixas.filter((f) => f.nome).map((f) => ({ nome: f.nome, cor: f.cor, faixa: true })),
       ...linhasH.filter((l) => l.legenda).map((l) => ({ nome: l.legenda, cor: l.cor || CORES.limiar, tracejada: true })),
     ];

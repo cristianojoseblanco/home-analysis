@@ -1,7 +1,7 @@
 // Home Analysis — ciência do ar para a Estação do tempo.
 // Funções puras (sem tela), testadas em testes/atmosfera.test.mjs.
 
-import { mareAtmosferica, horaLocal } from './ciencia.js';
+import { mareAtmosferica, horaLocal, diaLocal } from './ciencia.js';
 
 const HORA = 3600000;
 const DIA = 24 * HORA;
@@ -224,4 +224,106 @@ export function solPorHora(luz, prev, { luxPorWm2 = 120, minGhi = 80, dias = 7, 
     n[h]++;
   }
   return somaL.map((s, h) => (n[h] >= 2 ? { hora: h, fracao: s / somaG[h], n: n[h] } : null)).filter(Boolean);
+}
+
+// ---------------------------------------------------------------------------
+// Mais grandezas do ar (aba Dia a dia e aba Ciência da Estação)
+// ---------------------------------------------------------------------------
+
+// Pressão de vapor de saturação (Magnus com as constantes de Sonntag, 1990), em
+// hPa: o máximo de vapor que o ar aguenta naquela temperatura.
+export function pressaoSaturacao(t) {
+  return Number.isFinite(t) ? 6.112 * Math.exp((17.62 * t) / (243.12 + t)) : NaN;
+}
+
+// Umidade absoluta (g/m³): quantos gramas de vapor de água há em cada metro
+// cúbico de ar (lei dos gases com o vapor: ρv = e / (Rv·T), Rv = 461,5 J/(kg·K)).
+export function umidadeAbsoluta(t, ur) {
+  if (!Number.isFinite(t) || !Number.isFinite(ur) || ur < 0) return NaN;
+  const e = (Math.min(ur, 100) / 100) * pressaoSaturacao(t); // hPa
+  return (216.7 * e) / (t + 273.15);
+}
+
+// Índice de calor da NOAA (regressão de Rothfusz, 1990, com os ajustes do
+// serviço de meteorologia dos EUA): a temperatura que o corpo "sente" com
+// aquela umidade, à sombra e com vento fraco. Abaixo de uns 27 °C ele usa a
+// fórmula simples de Steadman e fica perto da própria temperatura. Não vale
+// para o frio (lá quem manda é o vento, que não medimos).
+export function indiceDeCalor(t, ur) {
+  if (!Number.isFinite(t) || !Number.isFinite(ur)) return NaN;
+  const T = (t * 9) / 5 + 32; // a regressão foi feita em °F
+  const R = Math.min(Math.max(ur, 0), 100);
+  let hi = 0.5 * (T + 61 + (T - 68) * 1.2 + R * 0.094);
+  if ((hi + T) / 2 >= 80) {
+    hi = -42.379 + 2.04901523 * T + 10.14333127 * R - 0.22475541 * T * R - 0.00683783 * T * T
+      - 0.05481717 * R * R + 0.00122874 * T * T * R + 0.00085282 * T * R * R - 0.00000199 * T * T * R * R;
+    if (R < 13 && T >= 80 && T <= 112) hi -= ((13 - R) / 4) * Math.sqrt((17 - Math.abs(T - 95)) / 17);
+    else if (R > 85 && T >= 80 && T <= 87) hi += ((R - 85) / 10) * ((87 - T) / 5);
+  }
+  return ((hi - 32) * 5) / 9;
+}
+
+// Sensação térmica para a aba Dia a dia: só quando o calor úmido pesa (índice de
+// calor pelo menos 1 °C acima da temperatura); senão, null (vale a temperatura).
+export function sensacaoDeCalor(t, ur) {
+  const hi = indiceDeCalor(t, ur);
+  return Number.isFinite(hi) && hi >= t + 1 ? hi : null;
+}
+
+// Como está o ar, em palavras, pelo ponto de orvalho (escala usada na meteorologia).
+export function conforto(orvalho, ur) {
+  if (Number.isFinite(ur) && ur < 30) return { palavra: 'Ar seco', nivel: 'atencao' };
+  if (!Number.isFinite(orvalho)) return null;
+  if (orvalho >= 21) return { palavra: 'Muito abafado', nivel: 'atencao' };
+  if (orvalho >= 18) return { palavra: 'Abafado', nivel: 'info' };
+  if (orvalho >= 10) return { palavra: 'Confortável', nivel: 'bom' };
+  return { palavra: 'Ar seco', nivel: 'info' };
+}
+
+// Luz do sensor (lux) em palavras. O BH1750 satura perto de 65 mil lux.
+export function descreverLuz(lux) {
+  if (!Number.isFinite(lux)) return '';
+  if (lux < 10) return 'Escuro';
+  if (lux < 1000) return 'Pouca luz';
+  if (lux < 10000) return 'Nublado ou sombra';
+  if (lux < 40000) return 'Sol entre nuvens';
+  return 'Sol forte';
+}
+
+// Primeira hora com chance de chuva ≥ prob nas próximas `horas` horas da
+// previsão (prev.t é o começo de cada hora; a hora em curso conta).
+export function proximaChuva(prev, { agora = Date.now(), horas = 12, prob = 50 } = {}) {
+  if (!prev?.t?.length) return null;
+  for (let i = 0; i < prev.t.length; i++) {
+    const t = prev.t[i];
+    if (t + HORA <= agora) continue;
+    if (t > agora + horas * HORA) break;
+    if (Number.isFinite(prev.prob[i]) && prev.prob[i] >= prob) return { t, prob: prev.prob[i], mm: prev.mm?.[i] ?? null };
+  }
+  return null;
+}
+
+// Mínima e máxima do dia de hoje (calendário de Brasília), com a hora de cada.
+export function extremosDoDia(pts, agora = Date.now()) {
+  const hoje = diaLocal(agora);
+  let min = null, max = null;
+  for (const p of pts) {
+    if (!Number.isFinite(p.y) || p.t > agora || diaLocal(p.t) !== hoje) continue;
+    if (!min || p.y < min.y) min = p;
+    if (!max || p.y > max.y) max = p;
+  }
+  return min ? { min, max } : null;
+}
+
+// Mínima e máxima previstas para o dia de hoje (horas que faltam e as que passaram).
+export function extremosPrevistos(prev, agora = Date.now()) {
+  if (!prev?.t?.length) return null;
+  const hoje = diaLocal(agora);
+  let min = Infinity, max = -Infinity;
+  prev.t.forEach((t, i) => {
+    if (diaLocal(t) !== hoje || !Number.isFinite(prev.temp[i])) return;
+    min = Math.min(min, prev.temp[i]);
+    max = Math.max(max, prev.temp[i]);
+  });
+  return Number.isFinite(min) ? { min, max } : null;
 }

@@ -147,3 +147,77 @@ test('sol na varanda: fração da luz por hora', () => {
   assert.ok(Math.abs(de(9) - 0.9) < 1e-9 && Math.abs(de(15) - 0.15) < 1e-9);
   assert.ok(!s.some((x) => x.hora === 2), 'noite fica de fora');
 });
+
+// ---------------------------------------------------------------------------
+// Grandezas novas da Estação (abas Dia a dia e Ciência)
+// ---------------------------------------------------------------------------
+import {
+  pressaoSaturacao, umidadeAbsoluta, indiceDeCalor, sensacaoDeCalor, conforto, descreverLuz, proximaChuva, extremosDoDia, extremosPrevistos,
+} from '../app/atmosfera.js';
+
+test('pressão de vapor de saturação e umidade absoluta', () => {
+  assert.ok(Math.abs(pressaoSaturacao(20) - 23.37) < 0.05, `eₛ(20 °C) ≈ 23,4 hPa (veio ${pressaoSaturacao(20)})`);
+  assert.ok(Math.abs(pressaoSaturacao(0) - 6.112) < 1e-9, 'eₛ(0 °C) = 6,112 hPa');
+  assert.ok(Math.abs(umidadeAbsoluta(25, 50) - 11.5) < 0.1, `25 °C e 50%: ≈ 11,5 g/m³ (veio ${umidadeAbsoluta(25, 50)})`);
+  assert.ok(Math.abs(umidadeAbsoluta(30, 100) - 30.4) < 0.3, '30 °C saturado: ≈ 30,4 g/m³');
+  assert.ok(Number.isNaN(umidadeAbsoluta(NaN, 50)) && Number.isNaN(umidadeAbsoluta(20, -1)));
+});
+
+test('índice de calor bate com a tabela da NOAA', () => {
+  const f2c = (f) => ((f - 32) * 5) / 9;
+  // (°F, %UR, índice em °F) da tabela do serviço de meteorologia dos EUA
+  for (const [tf, ur, hiF] of [[90, 70, 106], [80, 40, 80], [96, 50, 108], [86, 90, 105], [100, 40, 109]]) {
+    const hi = indiceDeCalor(f2c(tf), ur);
+    assert.ok(Math.abs(hi - f2c(hiF)) < 0.9, `${tf} °F e ${ur}%: tabela ${hiF} °F, veio ${(hi * 9) / 5 + 32}`);
+  }
+  // com o ar fresco, fica perto da temperatura (fórmula de Steadman)
+  assert.ok(Math.abs(indiceDeCalor(20, 60) - 20) < 1.5);
+});
+
+test('sensação térmica só quando o calor úmido pesa', () => {
+  assert.equal(sensacaoDeCalor(22, 60), null, 'dia fresco: vale a temperatura');
+  const s = sensacaoDeCalor(32, 70);
+  assert.ok(s > 38 && s < 43, `32 °C e 70%: sensação perto de 40 °C (veio ${s})`);
+});
+
+test('conforto pelo ponto de orvalho', () => {
+  assert.equal(conforto(22, 70).palavra, 'Muito abafado');
+  assert.equal(conforto(19, 70).palavra, 'Abafado');
+  assert.equal(conforto(14, 60).palavra, 'Confortável');
+  assert.equal(conforto(8, 40).palavra, 'Ar seco');
+  assert.equal(conforto(15, 25).palavra, 'Ar seco', 'umidade abaixo de 30% é ar seco de qualquer jeito');
+  assert.equal(conforto(NaN, NaN), null);
+});
+
+test('luz em palavras', () => {
+  assert.deepEqual([3, 500, 5000, 20000, 60000].map(descreverLuz), ['Escuro', 'Pouca luz', 'Nublado ou sombra', 'Sol entre nuvens', 'Sol forte']);
+  assert.equal(descreverLuz(NaN), '');
+});
+
+test('próxima chuva: pula as horas que passaram e acha a primeira com chance alta', () => {
+  const t0 = Date.UTC(2026, 11, 29, 15, 0); // 12h em Brasília
+  const prev = { t: [0, 1, 2, 3, 4, 5].map((k) => t0 + k * H), prob: [90, 10, 20, 60, 80, 95], mm: [5, 0, 0, 1.2, 3, 4] };
+  const agora = t0 + 1.5 * H; // 13h30: a hora das 13h ainda conta
+  assert.deepEqual(proximaChuva(prev, { agora, horas: 12, prob: 50 }), { t: t0 + 3 * H, prob: 60, mm: 1.2 });
+  assert.equal(proximaChuva(prev, { agora, horas: 1, prob: 50 }), null, 'nada na próxima hora');
+  assert.equal(proximaChuva(null), null);
+  assert.equal(proximaChuva({ t: prev.t, prob: prev.prob }, { agora: t0 + 2 * H }).mm, null, 'sem chuva em mm: null');
+});
+
+test('mínima e máxima de hoje no calendário de Brasília', () => {
+  const agora = Date.UTC(2026, 11, 29, 18, 0); // 15h em Brasília
+  const pts = [
+    { t: Date.UTC(2026, 11, 29, 2, 0), y: 10 },  // 23h de ontem em Brasília: fora
+    { t: Date.UTC(2026, 11, 29, 9, 0), y: 17 },  // 6h
+    { t: Date.UTC(2026, 11, 29, 16, 0), y: 29 }, // 13h
+    { t: Date.UTC(2026, 11, 29, 17, 0), y: NaN },
+    { t: Date.UTC(2026, 11, 29, 19, 0), y: 40 }, // depois de agora: fora
+  ];
+  const e = extremosDoDia(pts, agora);
+  assert.equal(e.min.y, 17);
+  assert.equal(e.max.y, 29);
+  assert.equal(extremosDoDia([], agora), null);
+  const prev = { t: [Date.UTC(2026, 11, 29, 9, 0), Date.UTC(2026, 11, 29, 18, 0), Date.UTC(2026, 11, 30, 18, 0)], temp: [16, 30, 35] };
+  assert.deepEqual(extremosPrevistos(prev, agora), { min: 16, max: 30 });
+  assert.equal(extremosPrevistos(null, agora), null);
+});

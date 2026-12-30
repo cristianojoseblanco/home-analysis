@@ -439,3 +439,57 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .92em;
 .botao-emergencia { min-height: 64px; border-radius: 14px; background: #FBE3E6; color: var(--vermelho); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .botao-emergencia strong { font-family: 'Sora', sans-serif; font-size: 22px; }
 .botao-emergencia span { font-size: 12px; font-weight: 600; color: var(--texto); }
+
+/* ---- Estação do tempo: de onde vem cada número ---- */
+:root { --fonte-sensor: #2F7D52; --fonte-modelo: #2B2833; --fonte-externo: #1F7A8C; }
+.fonte { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 11px; font-weight: 700; letter-spacing: .2px; border-radius: 999px; padding: 4px 9px 4px 7px; line-height: 1.2; white-space: nowrap; }
+.fonte.pequeno { font-size: 10.5px; padding: 3px 8px 3px 6px; }
+.fonte-ponto { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.fonte-sensor { color: #1E5537; background: #DDF0E4; }
+.fonte-sensor .fonte-ponto { background: var(--fonte-sensor); }
+.fonte-modelo { color: #2B2833; background: #E9E6EE; }
+.fonte-modelo .fonte-ponto { background: var(--fonte-modelo); }
+.fonte-externo { color: #135463; background: #DCEFF3; }
+.fonte-externo .fonte-ponto { background: var(--fonte-externo); border-radius: 2px; transform: rotate(45deg); }
+.fonte.ficticio { background: var(--listras); color: #6A4A0E; box-shadow: inset 0 0 0 1px var(--ficticio-borda); }
+.mini-card.fonte-borda-sensor, .grupo-fonte.fonte-borda-sensor { box-shadow: inset 3px 0 0 var(--fonte-sensor); }
+.mini-card.fonte-borda-modelo, .grupo-fonte.fonte-borda-modelo { box-shadow: inset 3px 0 0 var(--fonte-modelo); }
+.mini-card.fonte-borda-externo, .grupo-fonte.fonte-borda-externo { box-shadow: inset 3px 0 0 var(--fonte-externo); }
+.titulo-fonte { display: flex; flex-direction: column; gap: 8px; }
+.chips-fonte { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.legenda-fontes { gap: 10px; padding: 12px 16px; }
+.legenda-fontes summary { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; cursor: pointer; list-style: none; }
+.legenda-fontes summary .mini { text-decoration: underline; text-underline-offset: 2px; }
+.legenda-fontes summary::-webkit-details-marker { display: none; }
+.legenda-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.legenda-fontes[open] summary { margin-bottom: 4px; }
+.legenda-fonte { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.4; }
+
+.card-agora { gap: 12px; }
+.agora-temp { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.agora-numero { font-family: 'Sora', sans-serif; font-size: 56px; font-weight: 700; line-height: 1; color: var(--texto); letter-spacing: -1.5px; }
+.agora-numero small { font-size: 22px; font-weight: 600; margin-left: 4px; letter-spacing: 0; color: var(--suave); }
+
+.lista-dicas { display: flex; flex-direction: column; gap: 10px; }
+.dica-tempo { display: flex; gap: 12px; align-items: flex-start; }
+.dica-icone { width: 36px; height: 36px; border-radius: 12px; background: var(--fundo); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--texto); }
+.dica-texto { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; padding-top: 2px; }
+.dica-fonte { display: flex; }
+
+.horas-previstas { display: flex; flex-direction: row; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; margin: 0 -4px; }
+.horas-previstas::-webkit-scrollbar { display: none; }
+.hora-prev { flex: 0 0 62px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 14px; background: var(--fundo); color: var(--texto); }
+.hora-prev strong { font-family: 'Sora', sans-serif; font-size: 16px; }
+.hora-prev .chance { font-size: 12px; font-weight: 600; color: var(--suave); min-height: 15px; }
+.hora-prev .chance.alta { color: var(--fonte-externo); }
+.linha-dia.com-icone { grid-template-columns: minmax(0, 1fr) 24px auto auto; }
+.dia-e-tempo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dia-e-tempo .tempo-texto { color: var(--suave); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icone-dia { display: inline-flex; color: var(--texto); }
+
+.grupo-fonte { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--fundo); font-size: 14px; line-height: 1.45; }
+.fonte-item { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid #E6DED4; }
+.fonte-item:first-of-type { border-top: none; }
+.lista-modelos { display: flex; flex-direction: column; gap: 3px; }
+.lista-metodo { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--texto); }
